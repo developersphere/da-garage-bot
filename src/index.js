@@ -40,6 +40,11 @@ client.once(Events.ClientReady, (readyClient) => {
 });
 
 client.on(Events.MessageCreate, async (message) => {
+    console.log("[DEBUG MESSAGE]", {
+        id: message.id,
+        content: message.content,
+        author: message.author.tag
+    });
     if (message.author.bot || !message.guild) return;
     const content = message.content.trim();
 
