@@ -1,0 +1,15 @@
+{
+  "name": "da-garage-bot",
+  "version": "1.0.0",
+  "description": "Da Garage multipurpose Discord bot",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "deploy": "node src/deploy-commands.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "dotenv": "^18.0.1",
+    "mathjs": "^15.3.0"
+  }
+}
