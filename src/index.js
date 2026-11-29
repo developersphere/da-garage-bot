@@ -90,6 +90,11 @@ client.on(Events.MessageCreate, async (message) => {
     }
 });
 
+console.log(
+    "[DIAGNOSTIC] MessageCreate listeners:",
+    client.listenerCount(Events.MessageCreate)
+);
+
 client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
 
