@@ -56,33 +56,6 @@ client.on(Events.MessageCreate, async (message) => {
         return;
     }
 
-    if (command === "help") {
-        return message.reply({
-            embeds: [{
-                color: 0x5865F2,
-                title: "Da Garage | Commands",
-                description: "Available prefix commands.",
-                fields: [
-                    {
-                        name: "General",
-                        value: "`!help` - Command list\\n`!ping` - Bot latency"
-                    },
-                    {
-                        name: "Calculator",
-                        value: "`!calc <expression>` - Calculate\\n`!calculator <expression>` - Calculator alias"
-                    },
-                    {
-                        name: "Moderation",
-                        value: "`!ban @user [reason]` - Ban\\n`!kick @user [reason]` - Kick\\n`!timeout @user 10m [reason]` - Timeout\\n`!untimeout @user` - Remove timeout\\n`!warn @user [reason]` - Warn\\n`!warnings @user` - View warnings\\n`!purge 20` - Delete messages\\n`!lock` - Lock channel\\n`!unlock` - Unlock channel"
-                    }
-                ],
-                footer: {
-                    text: "Da Garage"
-                }
-            }]
-        });
-    }
-
     if (command === "ping") {
         return message.reply(
             `Pong! ${client.ws.ping}ms`
