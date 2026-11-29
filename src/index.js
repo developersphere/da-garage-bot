@@ -62,6 +62,11 @@ client.on(Events.MessageCreate, async (message) => {
     }
 
     if (command === "ping") {
+        console.log("[PING HANDLER EXECUTED]", {
+            messageId: message.id,
+            timestamp: new Date().toISOString()
+        });
+
         return message.reply(
             `Pong! ${client.ws.ping}ms`
         );
