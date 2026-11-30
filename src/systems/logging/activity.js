@@ -265,24 +265,36 @@ function initializeActivityLogging(client) {
         );
     });
 
-    // SERVER LOGS: Channel changes
+    // SERVER LOGS: Channels and categories
     client.on(Events.ChannelCreate, async (channel) => {
         if (!channel.guild) return;
+
+        const category = channel.type === 4;
 
         await sendLog(
             channel.guild,
             SERVER_LOG_CHANNEL_ID,
-            createEmbed("Channel Created", `**Channel:** ${channel.name}\n**ID:** ${channel.id}`, COLORS.channel)
+            createEmbed(
+                category ? "Category Created" : "Channel Created",
+                `**Name:** ${channel.name}\n**ID:** ${channel.id}`,
+                category ? 0x5865F2 : COLORS.channel
+            )
         );
     });
 
     client.on(Events.ChannelDelete, async (channel) => {
         if (!channel.guild) return;
 
+        const category = channel.type === 4;
+
         await sendLog(
             channel.guild,
             SERVER_LOG_CHANNEL_ID,
-            createEmbed("Channel Deleted", `**Channel:** ${channel.name}\n**ID:** ${channel.id}`, COLORS.channel)
+            createEmbed(
+                category ? "Category Deleted" : "Channel Deleted",
+                `**Name:** ${channel.name}\n**ID:** ${channel.id}`,
+                category ? 0x5865F2 : COLORS.channel
+            )
         );
     });
 
@@ -303,12 +315,47 @@ function initializeActivityLogging(client) {
             changes.push(`**NSFW:** ${newChannel.nsfw ? "Enabled" : "Disabled"}`);
         }
 
+        if (oldChannel.parentId !== newChannel.parentId) {
+            changes.push(
+                `**Category:** ${oldChannel.parentId ? `<${oldChannel.parentId}>` : "None"} → ${newChannel.parentId ? `<${newChannel.parentId}>` : "None"}`
+            );
+        }
+
+        const oldOverwrites = oldChannel.permissionOverwrites?.cache;
+        const newOverwrites = newChannel.permissionOverwrites?.cache;
+
+        if (oldOverwrites && newOverwrites) {
+            const ids = new Set([...oldOverwrites.keys(), ...newOverwrites.keys()]);
+            let changed = 0;
+
+            for (const id of ids) {
+                const before = oldOverwrites.get(id);
+                const after = newOverwrites.get(id);
+
+                if (!before || !after ||
+                    before.allow.bitfield !== after.allow.bitfield ||
+                    before.deny.bitfield !== after.deny.bitfield) {
+                    changed++;
+                }
+            }
+
+            if (changed) {
+                changes.push(`**Permission overwrites:** ${changed} changed`);
+            }
+        }
+
         if (!changes.length) return;
+
+        const category = newChannel.type === 4;
 
         await sendLog(
             newChannel.guild,
             SERVER_LOG_CHANNEL_ID,
-            createEmbed("Channel Updated", `**Channel:** <#${newChannel.id}>\n${changes.join("\n")}`, COLORS.channel)
+            createEmbed(
+                category ? "Category Edited" : "Channel Updated",
+                `**Name:** ${newChannel.name}\n**ID:** ${newChannel.id}\n${changes.join("\n")}`,
+                category ? 0x5865F2 : COLORS.channel
+            )
         );
     });
 
@@ -404,6 +451,143 @@ function initializeActivityLogging(client) {
                 `**Thread:** ${newThread.name}\n**Archived:** ${newThread.archived}\n**Locked:** ${newThread.locked}`,
                 COLORS.thread
             )
+        );
+    });
+
+
+        // EXTENDED SERVER ACTIVITY LOGS
+
+    // EMOJI LOGS
+    client.on(Events.GuildEmojiCreate, async (emoji) => {
+        await sendLog(
+            emoji.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Emoji Created", `**Name:** ${emoji.name}\n**ID:** ${emoji.id}`, 0xF1C40F)
+        );
+    });
+
+    client.on(Events.GuildEmojiDelete, async (emoji) => {
+        await sendLog(
+            emoji.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Emoji Deleted", `**Name:** ${emoji.name}\n**ID:** ${emoji.id}`, 0xF1C40F)
+        );
+    });
+
+    client.on(Events.GuildEmojiUpdate, async (oldEmoji, newEmoji) => {
+        const changes = [];
+
+        if (oldEmoji.name !== newEmoji.name) {
+            changes.push(`**Name:** ${oldEmoji.name} → ${newEmoji.name}`);
+        }
+
+        if (oldEmoji.animated !== newEmoji.animated) {
+            changes.push("**Animation:** Updated");
+        }
+
+        if (!changes.length) return;
+
+        await sendLog(
+            newEmoji.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Emoji Updated", `**ID:** ${newEmoji.id}\n${changes.join("\n")}`, 0xF1C40F)
+        );
+    });
+
+    // STICKER LOGS
+    client.on(Events.GuildStickerCreate, async (sticker) => {
+        await sendLog(
+            sticker.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Sticker Created", `**Name:** ${sticker.name}\n**ID:** ${sticker.id}`, 0xE67E22)
+        );
+    });
+
+    client.on(Events.GuildStickerDelete, async (sticker) => {
+        await sendLog(
+            sticker.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Sticker Deleted", `**Name:** ${sticker.name}\n**ID:** ${sticker.id}`, 0xE67E22)
+        );
+    });
+
+    client.on(Events.GuildStickerUpdate, async (oldSticker, newSticker) => {
+        const changes = [];
+
+        if (oldSticker.name !== newSticker.name) changes.push("Name changed");
+        if (oldSticker.description !== newSticker.description) changes.push("Description changed");
+        if (oldSticker.tags !== newSticker.tags) changes.push("Tags changed");
+
+        if (!changes.length) return;
+
+        await sendLog(
+            newSticker.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Sticker Updated", `**Sticker:** ${newSticker.name}\n**ID:** ${newSticker.id}\n${changes.join("\n")}`, 0xE67E22)
+        );
+    });
+
+    // SCHEDULED EVENT LOGS
+    client.on(Events.GuildScheduledEventCreate, async (event) => {
+        await sendLog(
+            event.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Scheduled Event Created", `**Event:** ${event.name}\n**ID:** ${event.id}\n**Start:** ${event.scheduledStartAt || "Unknown"}`, 0x3498DB)
+        );
+    });
+
+    client.on(Events.GuildScheduledEventDelete, async (event) => {
+        await sendLog(
+            event.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Scheduled Event Deleted", `**Event:** ${event.name}\n**ID:** ${event.id}`, 0x3498DB)
+        );
+    });
+
+    client.on(Events.GuildScheduledEventUpdate, async (oldEvent, newEvent) => {
+        const changes = [];
+
+        if (oldEvent.name !== newEvent.name) changes.push("Name changed");
+        if (oldEvent.description !== newEvent.description) changes.push("Description changed");
+        if (oldEvent.scheduledStartTimestamp !== newEvent.scheduledStartTimestamp) changes.push("Start time changed");
+        if (oldEvent.scheduledEndTimestamp !== newEvent.scheduledEndTimestamp) changes.push("End time changed");
+        if (oldEvent.status !== newEvent.status) changes.push("Status changed");
+        if (oldEvent.entityMetadata?.location !== newEvent.entityMetadata?.location) changes.push("Location changed");
+
+        if (!changes.length) return;
+
+        await sendLog(
+            newEvent.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Scheduled Event Updated", `**Event:** ${newEvent.name}\n**ID:** ${newEvent.id}\n${changes.join("\n")}`, 0x3498DB)
+        );
+    });
+
+    // STAGE SESSION LOGS
+    client.on(Events.StageInstanceCreate, async (stage) => {
+        await sendLog(
+            stage.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Stage Session Started", `**Channel:** <#${stage.channelId}>\n**Topic:** ${stage.topic || "None"}`, COLORS.thread)
+        );
+    });
+
+    client.on(Events.StageInstanceDelete, async (stage) => {
+        await sendLog(
+            stage.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Stage Session Ended", `**Channel:** <#${stage.channelId}>\n**Topic:** ${stage.topic || "None"}`, COLORS.thread)
+        );
+    });
+
+    client.on(Events.StageInstanceUpdate, async (oldStage, newStage) => {
+        if (oldStage.topic === newStage.topic &&
+            oldStage.privacyLevel === newStage.privacyLevel) return;
+
+        await sendLog(
+            newStage.guild,
+            SERVER_LOG_CHANNEL_ID,
+            createEmbed("Stage Session Updated", `**Channel:** <#${newStage.channelId}>\n**Topic:** ${newStage.topic || "None"}`, COLORS.thread)
         );
     });
 
