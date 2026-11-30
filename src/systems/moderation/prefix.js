@@ -42,8 +42,24 @@ function saveWarnings(data) {
     fs.renameSync(temporaryFile, WARNING_FILE);
 }
 
+const OWNER_ROLE_IDS = (process.env.OWNER_ROLE_IDS || "")
+    .split(",")
+    .map(id => id.trim())
+    .filter(Boolean);
+
 function hasPermission(message, permission) {
-    return message.member.permissions.has(permission);
+    const member = message.member;
+
+    if (!member) return false;
+
+    const isOwnerRole = OWNER_ROLE_IDS.some(roleId =>
+        member.roles.cache.has(roleId)
+    );
+
+    return (
+        isOwnerRole ||
+        member.permissions.has(permission)
+    );
 }
 
 function parseDuration(input) {
