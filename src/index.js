@@ -39,6 +39,42 @@ client.once(Events.ClientReady, (readyClient) => {
     console.log("--------------------------------");
 });
 
+// AUTOMATIC MEMBER ROLE SYSTEM
+const MEMBER_ROLE_ID = "1576964023646162994";
+
+client.on(Events.GuildMemberAdd, async (member) => {
+    try {
+        const role = await member.guild.roles.fetch(MEMBER_ROLE_ID);
+
+        if (!role) {
+            console.error("[Member Role] Configured role was not found.");
+            return;
+        }
+
+        const botMember =
+            member.guild.members.me ||
+            await member.guild.members.fetch(client.user.id);
+
+        if (!botMember.permissions.has("ManageRoles")) {
+            console.error("[Member Role] Bot is missing Manage Roles permission.");
+            return;
+        }
+
+        if (role.position >= botMember.roles.highest.position) {
+            console.error("[Member Role] Role hierarchy prevents assignment.");
+            return;
+        }
+
+        if (member.roles.cache.has(MEMBER_ROLE_ID)) return;
+
+        await member.roles.add(role, "Automatic member role on server join");
+
+        console.log(`[Member Role] Assigned to ${member.user.tag}`);
+    } catch (error) {
+        console.error("[Member Role] Assignment failed:", error);
+    }
+});
+
 client.on(Events.MessageCreate, async (message) => {
     console.log("[DEBUG MESSAGE]", {
         id: message.id,
