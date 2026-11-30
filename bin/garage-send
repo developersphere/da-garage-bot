@@ -1,0 +1,136 @@
+#!/data/data/com.termux/files/usr/bin/node
+
+const path = require("node:path");
+const fs = require("node:fs");
+const { Client, GatewayIntentBits } = require("discord.js");
+const dotenv = require("dotenv");
+
+dotenv.config({
+    path: path.resolve(__dirname, "../.env")
+});
+
+const args = process.argv.slice(2);
+
+function usage() {
+    console.log(`
+Da Garage - Message Sender
+
+Usage:
+  garage-send <channel-id> [message] [options]
+
+Options:
+  --file <path>       Attach a file (repeatable)
+  --sticker <id>      Attach a Discord sticker (repeatable)
+  --reply <message-id> Reply to an existing message
+  --help              Show this help
+
+Examples:
+  garage-send CHANNEL_ID "Hello everyone!"
+  garage-send CHANNEL_ID "Hello! 😎"
+  garage-send CHANNEL_ID "Check this GIF" --file ~/storage/downloads/example.gif
+  garage-send CHANNEL_ID "Look at these" --file ~/storage/downloads/a.png --file ~/storage/downloads/b.gif
+  garage-send CHANNEL_ID "Sticker test" --sticker STICKER_ID
+  garage-send CHANNEL_ID "Reply message" --reply MESSAGE_ID
+`);
+}
+
+if (args.includes("--help") || args.length === 0) {
+    usage();
+    process.exit(0);
+}
+
+const channelId = args.shift();
+
+let contentParts = [];
+const files = [];
+const stickers = [];
+let replyTo = null;
+
+for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+
+    if (arg === "--file") {
+        const value = args[++i];
+        if (!value) {
+            console.error("Missing file path after --file.");
+            process.exit(1);
+        }
+
+        const filePath = path.resolve(value.replace(/^~/, process.env.HOME));
+        if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+            console.error(`File not found: ${filePath}`);
+            process.exit(1);
+        }
+
+        files.push(filePath);
+    } else if (arg === "--reply") {
+        const value = args[++i];
+        if (!value) {
+            console.error("Missing message ID after --reply.");
+            process.exit(1);
+        }
+        replyTo = value;
+    } else if (arg === "--sticker") {
+        const value = args[++i];
+        if (!value) {
+            console.error("Missing sticker ID after --sticker.");
+            process.exit(1);
+        }
+
+        stickers.push(value);
+    } else {
+        contentParts.push(arg);
+    }
+}
+
+const content = contentParts.join(" ");
+
+if (!content && !files.length && !stickers.length) {
+    console.error("Nothing to send.");
+    process.exit(1);
+}
+
+if (!process.env.DISCORD_TOKEN) {
+    console.error("DISCORD_TOKEN is missing from your .env file.");
+    process.exit(1);
+}
+
+async function main() {
+    const client = new Client({
+        intents: [GatewayIntentBits.Guilds]
+    });
+
+    try {
+        await client.login(process.env.DISCORD_TOKEN);
+
+        const channel = await client.channels.fetch(channelId);
+
+        if (!channel || !channel.isTextBased() || !channel.send) {
+            throw new Error("The specified channel is not a supported text channel.");
+        }
+
+        await channel.send({
+            ...(content ? { content } : {}),
+            ...(files.length ? {
+                files: files.map(file => ({
+                    attachment: file,
+                    name: path.basename(file)
+                }))
+            } : {}),
+            ...(stickers.length ? { stickers } : {}),
+            ...(replyTo ? { reply: { messageReference: replyTo } } : {})
+        });
+
+        console.log("Message sent successfully.");
+        console.log(`Channel: ${channelId}`);
+        console.log(`Attachments: ${files.length}`);
+        console.log(`Stickers: ${stickers.length}`);
+    } catch (error) {
+        console.error("Failed to send message:", error.message);
+        process.exitCode = 1;
+    } finally {
+        client.destroy();
+    }
+}
+
+main();
