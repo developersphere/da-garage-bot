@@ -29,6 +29,23 @@ async function api(endpoint, options = {}) {
 
     const data = await response.json().catch(() => ({}));
 
+    if (response.status === 429) {
+        const retryAfter = Math.max(
+            1,
+            Number(data.retry_after ?? response.headers.get("Retry-After") ?? 1)
+        );
+
+        console.log(
+            `[DA-ROLES] Rate limited. Waiting ${retryAfter} seconds...`
+        );
+
+        await new Promise(resolve =>
+            setTimeout(resolve, retryAfter * 1000)
+        );
+
+        return api(endpoint, options);
+    }
+
     if (!response.ok) {
         throw new Error(
             `Discord API ${response.status}: ${data.message || "Unknown error"}`
