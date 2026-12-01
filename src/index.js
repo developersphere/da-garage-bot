@@ -212,4 +212,6 @@ if (!process.env.DISCORD_TOKEN) {
 }
 
 require("./reaction-roles").registerReactionRoles(client);
+require("./applications").registerApplications(client);
+
 client.login(process.env.DISCORD_TOKEN);
