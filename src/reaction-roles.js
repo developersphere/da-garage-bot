@@ -35,47 +35,74 @@ async function registerReactionRoles(client) {
         try {
             if (user.bot) return;
 
-            console.log(`[REACTION ROLE DEBUG] ${action} event received from ${user.tag}`);
+            console.log(`[REACTION DEBUG] ${action}: ${user.tag}`);
 
             if (reaction.partial) {
                 reaction = await reaction.fetch();
             }
 
+            if (reaction.message.partial) {
+                await reaction.message.fetch();
+            }
+
+            const messageId = reaction.message.id;
             const panels = loadPanels();
-            const panel = panels[reaction.message.id];
+            const panel = panels[messageId];
 
             if (!panel) {
-                console.log(`[REACTION ROLE DEBUG] Unregistered message: ${reaction.message.id}`);
+                console.log(`[REACTION DEBUG] Panel not registered: ${messageId}`);
                 return;
             }
 
             const key = reactionKey(reaction);
             const roleId = panel.roles?.[key];
 
-            console.log(`[REACTION ROLE DEBUG] Message: ${reaction.message.id}`);
-            console.log(`[REACTION ROLE DEBUG] Emoji: ${key}`);
-            console.log(`[REACTION ROLE DEBUG] Role ID: ${roleId || "NOT FOUND"}`);
+            console.log(`[REACTION DEBUG] Panel: ${messageId}`);
+            console.log(`[REACTION DEBUG] Emoji key: ${key}`);
 
-            if (!roleId) return;
-
-            const guild = reaction.message.guild;
-            if (!guild) {
-                console.log("[REACTION ROLE DEBUG] Message has no guild.");
+            if (!roleId) {
+                console.log(`[REACTION DEBUG] No role mapped to ${key}`);
                 return;
+            }
+
+            const guild =
+                reaction.message.guild ||
+                await client.guilds.fetch(panel.guildId);
+
+            if (guild.id !== panel.guildId) {
+                throw new Error("Panel guild ID does not match.");
             }
 
             const member = await guild.members.fetch(user.id);
             const role = await guild.roles.fetch(roleId);
+            const botMember = await guild.members.fetchMe();
 
-            if (!role || role.managed) {
-                console.log("[REACTION ROLE DEBUG] Role missing or managed.");
-                return;
+            if (!role || role.managed || role.id === guild.id) {
+                throw new Error(`Invalid or managed role: ${roleId}`);
+            }
+
+            if (!botMember.permissions.has("ManageRoles")) {
+                throw new Error("Bot is missing Manage Roles permission.");
+            }
+
+            if (role.position >= botMember.roles.highest.position) {
+                throw new Error(`Role hierarchy prevents assigning ${role.name}.`);
             }
 
             if (adding) {
+                if (member.roles.cache.has(role.id)) {
+                    console.log(`[REACTION DEBUG] ${user.tag} already has ${role.name}.`);
+                    return;
+                }
+
                 await member.roles.add(role, "Reaction role selection");
                 console.log(`[REACTION ROLE] Added ${role.name} to ${user.tag}`);
             } else {
+                if (!member.roles.cache.has(role.id)) {
+                    console.log(`[REACTION DEBUG] ${user.tag} does not have ${role.name}.`);
+                    return;
+                }
+
                 await member.roles.remove(role, "Reaction role deselection");
                 console.log(`[REACTION ROLE] Removed ${role.name} from ${user.tag}`);
             }
