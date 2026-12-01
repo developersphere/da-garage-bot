@@ -233,17 +233,6 @@ async function sendApplicationQuestion(dm, draft) {
 
     const components = [];
 
-    if (question.type === "text") {
-        components.push(
-            new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId(`da_app:write:${draft.userId}`)
-                    .setLabel("Write Answer")
-                    .setStyle(ButtonStyle.Primary)
-            )
-        );
-    }
-
     if (question.type === "select") {
         components.push(
             new ActionRowBuilder().addComponents(
@@ -889,6 +878,8 @@ async function handleInteraction(interaction) {
 }
 
 function registerApplications(client) {
+    client.on("messageCreate", handleApplicationMessage);
+
     client.on("interactionCreate", interaction => {
         handleInteraction(interaction).catch(error => {
             console.error("[APPLICATIONS] Interaction error:", error);
