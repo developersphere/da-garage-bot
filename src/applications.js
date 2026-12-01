@@ -233,6 +233,17 @@ async function sendApplicationQuestion(dm, draft) {
 
     const components = [];
 
+    if (question.type === "text") {
+        components.push(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`da_app:write:${draft.userId}`)
+                    .setLabel("Write Answer")
+                    .setStyle(ButtonStyle.Primary)
+            )
+        );
+    }
+
     if (question.type === "select") {
         components.push(
             new ActionRowBuilder().addComponents(
@@ -446,6 +457,107 @@ async function handleInteraction(interaction) {
             embeds: [],
             components: []
         });
+        return;
+    }
+
+
+    if (
+        interaction.isButton() &&
+        interaction.customId.startsWith("da_app:write:")
+    ) {
+        const userId = interaction.customId.split(":")[2];
+
+        if (userId !== interaction.user.id) {
+            await interaction.reply({
+                content: "This application belongs to another user.",
+                ephemeral: true
+            });
+            return;
+        }
+
+        const draft = loadStore().drafts[userId];
+        const question = draft && QUESTIONS[draft.index];
+
+        if (!question || question.type !== "text") {
+            await interaction.reply({
+                content: "This question is no longer active.",
+                ephemeral: true
+            });
+            return;
+        }
+
+        const modal = new ModalBuilder()
+            .setCustomId(`da_app:text:${userId}`)
+            .setTitle("Moderator Application Answer")
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId("answer")
+                        .setLabel("Your answer")
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setRequired(true)
+                        .setMaxLength(question.maxLength)
+                )
+            );
+
+        await interaction.showModal(modal);
+        return;
+    }
+
+    if (
+        interaction.isModalSubmit() &&
+        interaction.customId.startsWith("da_app:text:")
+    ) {
+        const userId = interaction.customId.split(":")[2];
+
+        if (userId !== interaction.user.id) {
+            await interaction.reply({
+                content: "This application belongs to another user.",
+                ephemeral: true
+            });
+            return;
+        }
+
+        const store = loadStore();
+        const draft = store.drafts[userId];
+        const question = draft && QUESTIONS[draft.index];
+
+        if (!question || question.type !== "text") {
+            await interaction.reply({
+                content: "This question is no longer active.",
+                ephemeral: true
+            });
+            return;
+        }
+
+        const answer = interaction.fields.getTextInputValue("answer").trim();
+
+        if (!answer) {
+            await interaction.reply({
+                content: "Please provide an answer.",
+                ephemeral: true
+            });
+            return;
+        }
+
+        draft.answers[question.id] = answer;
+        draft.index++;
+
+        store.drafts[userId] = draft;
+        saveStore(store);
+
+        await interaction.reply({
+            content: "Answer saved successfully.",
+            ephemeral: true
+        });
+
+        if (draft.index >= QUESTIONS.length) {
+            await submitApplicationDraft(interaction.client, draft);
+        } else {
+            const dm = await interaction.user.createDM();
+            await sendApplicationQuestion(dm, draft);
+        }
+
         return;
     }
 
@@ -777,8 +889,6 @@ async function handleInteraction(interaction) {
 }
 
 function registerApplications(client) {
-    client.on("messageCreate", handleApplicationMessage);
-
     client.on("interactionCreate", interaction => {
         handleInteraction(interaction).catch(error => {
             console.error("[APPLICATIONS] Interaction error:", error);
