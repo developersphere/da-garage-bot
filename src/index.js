@@ -210,4 +210,5 @@ if (!process.env.DISCORD_TOKEN) {
     process.exit(1);
 }
 
+require("./reaction-roles").registerReactionRoles(client);
 client.login(process.env.DISCORD_TOKEN);
