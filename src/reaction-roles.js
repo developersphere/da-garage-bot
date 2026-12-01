@@ -30,8 +30,12 @@ function savePanels(panels) {
 
 async function registerReactionRoles(client) {
     async function handleReaction(reaction, user, adding) {
+        const action = adding ? "ADD" : "REMOVE";
+
         try {
             if (user.bot) return;
+
+            console.log(`[REACTION ROLE DEBUG] ${action} event received from ${user.tag}`);
 
             if (reaction.partial) {
                 reaction = await reaction.fetch();
@@ -40,18 +44,33 @@ async function registerReactionRoles(client) {
             const panels = loadPanels();
             const panel = panels[reaction.message.id];
 
-            if (!panel) return;
+            if (!panel) {
+                console.log(`[REACTION ROLE DEBUG] Unregistered message: ${reaction.message.id}`);
+                return;
+            }
 
-            const roleId = panel.roles[reactionKey(reaction)];
+            const key = reactionKey(reaction);
+            const roleId = panel.roles?.[key];
+
+            console.log(`[REACTION ROLE DEBUG] Message: ${reaction.message.id}`);
+            console.log(`[REACTION ROLE DEBUG] Emoji: ${key}`);
+            console.log(`[REACTION ROLE DEBUG] Role ID: ${roleId || "NOT FOUND"}`);
+
             if (!roleId) return;
 
             const guild = reaction.message.guild;
-            if (!guild) return;
+            if (!guild) {
+                console.log("[REACTION ROLE DEBUG] Message has no guild.");
+                return;
+            }
 
             const member = await guild.members.fetch(user.id);
             const role = await guild.roles.fetch(roleId);
 
-            if (!role || role.managed) return;
+            if (!role || role.managed) {
+                console.log("[REACTION ROLE DEBUG] Role missing or managed.");
+                return;
+            }
 
             if (adding) {
                 await member.roles.add(role, "Reaction role selection");
@@ -61,7 +80,7 @@ async function registerReactionRoles(client) {
                 console.log(`[REACTION ROLE] Removed ${role.name} from ${user.tag}`);
             }
         } catch (error) {
-            console.error("[REACTION ROLE ERROR]", error);
+            console.error(`[REACTION ROLE ERROR] ${action}:`, error);
         }
     }
 
