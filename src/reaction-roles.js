@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { EmbedBuilder } = require("discord.js");
 
 const STORE = path.join(__dirname, "../data/reaction-roles.json");
 
@@ -70,6 +71,43 @@ async function registerReactionRoles(client) {
 
     client.on("messageReactionRemove", (reaction, user) => {
         handleReaction(reaction, user, false);
+    });
+
+
+    client.once("ready", async () => {
+        const updateTime = process.env.DA_GARAGE_CODE_UPDATE;
+        if (!updateTime) return;
+
+        const panels = loadPanels();
+
+        console.log("[REACTION ROLES] Refreshing panels after code update...");
+
+        for (const [messageId, panel] of Object.entries(panels)) {
+            try {
+                const channel = await client.channels.fetch(panel.channelId);
+                if (!channel || !channel.messages) continue;
+
+                const message = await channel.messages.fetch(messageId);
+                if (!message.embeds.length) continue;
+
+                const embed = EmbedBuilder.from(message.embeds[0]);
+
+                embed.setFooter({
+                    text: `DA GARAGE BOT • Updated ${new Date(updateTime).toLocaleString()}`
+                });
+
+                await message.edit({ embeds: [embed] });
+
+                console.log(`[REACTION ROLES] Updated panel ${messageId}`);
+
+                await new Promise(resolve => setTimeout(resolve, 750));
+            } catch (error) {
+                console.error(
+                    `[REACTION ROLES] Could not update panel ${messageId}:`,
+                    error.message
+                );
+            }
+        }
     });
 
     console.log("[REACTION ROLES] Event handlers registered.");

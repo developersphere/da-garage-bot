@@ -4,8 +4,9 @@
   "description": "Da Garage multipurpose Discord bot",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
-    "deploy": "node src/deploy-commands.js"
+    "start": "node scripts/watch.js",
+    "deploy": "node src/deploy-commands.js",
+    "start:direct": "node src/index.js"
   },
   "dependencies": {
     "discord.js": "^14.28.1",

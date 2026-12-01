@@ -14,10 +14,11 @@ const {
 const PREFIX = process.env.PREFIX || "!";
 
 const client = new Client({
-    partials: [Partials.Message, Partials.Channel, Partials.User, Partials.GuildMember],
+    partials: [Partials.Message, Partials.Channel, Partials.User, Partials.Reaction, Partials.GuildMember],
     intents: [
         GatewayIntentBits.Guilds,
         GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.GuildMessageReactions,
         GatewayIntentBits.MessageContent,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildVoiceStates,
