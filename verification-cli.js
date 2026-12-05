@@ -19,6 +19,7 @@ Commands:
   ./!verify panel GUILD_ID
   ./!verify info GUILD_ID
   ./!verify reset GUILD_ID USER_ID
+  ./!verify delete GUILD_ID
   ./!verify help
 `);
 }
@@ -146,6 +147,29 @@ if (command === "setup") {
         console.error("[VERIFY PANEL]", error.message);
         process.exitCode = 1;
     });
+} else if (command === "delete") {
+    if (!guildId || !data.configs[guildId]) {
+        console.error("No verification configuration found for this guild.");
+        process.exit(1);
+    }
+
+    delete data.configs[guildId];
+
+    for (const key of Object.keys(data.challenges)) {
+        if (key.startsWith(guildId + ":")) delete data.challenges[key];
+    }
+
+    for (const key of Object.keys(data.cooldowns)) {
+        if (key.startsWith(guildId + ":")) delete data.cooldowns[key];
+    }
+
+    for (const key of Object.keys(data.verified)) {
+        if (key.startsWith(guildId + ":")) delete data.verified[key];
+    }
+
+    save(data);
+    console.log("Verification configuration and records deleted for guild:", guildId);
+    console.log("The verification panel message, if already published, must be deleted separately.");
 } else if (command === "info") {
     if (!guildId || !data.configs[guildId]) {
         console.error("No verification configuration found.");

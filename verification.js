@@ -156,9 +156,19 @@ async function assignUnverified(member, config) {
             config.unverifiedRoleId
         );
 
-        if (!verifiedRole || !unverifiedRole) return;
+        if (!verifiedRole || !unverifiedRole) {
+            console.error("[VERIFICATION] Configured role missing:", {
+                guildId: member.guild.id,
+                verifiedRoleId: config.verifiedRoleId,
+                unverifiedRoleId: config.unverifiedRoleId
+            });
+            return;
+        }
 
-        if (member.roles.cache.has(verifiedRole.id)) return;
+        if (member.roles.cache.has(verifiedRole.id)) {
+            console.log("[VERIFICATION] Member already has verified role:", member.id);
+            return;
+        }
 
         if (!member.roles.cache.has(unverifiedRole.id)) {
             await member.roles.add(
@@ -174,17 +184,55 @@ async function assignUnverified(member, config) {
     }
 }
 
+const captchaReplyInteractions = new Map();
+
+function scheduleCaptchaExpiry(key, expiresAt) {
+    setTimeout(async () => {
+        try {
+            const current = store.challenges[key];
+
+            if (!current || current.expiresAt !== expiresAt) return;
+
+            if (Date.now() < current.expiresAt) {
+                return scheduleCaptchaExpiry(key, current.expiresAt);
+            }
+
+            delete store.challenges[key];
+            await saveStore();
+
+            const originalInteraction = captchaReplyInteractions.get(key);
+
+            if (originalInteraction) {
+                await originalInteraction.editReply({
+                    content: "Verification Process Expired, Please Try Again.",
+                    attachments: [],
+                    components: []
+                }).catch(error => {
+                    console.error("[VERIFICATION] Expiry message update failed:", error.message);
+                });
+            }
+
+            captchaReplyInteractions.delete(key);
+            console.log("[VERIFICATION] CAPTCHA expired:", key);
+        } catch (error) {
+            console.error("[VERIFICATION] CAPTCHA expiry error:", error);
+        }
+    }, Math.max(0, expiresAt - Date.now()));
+}
+
 async function beginCaptcha(interaction) {
     const guildId = interaction.guildId;
     const userId = interaction.user.id;
     const key = userKey(guildId, userId);
     const config = getConfig(guildId);
 
+    await interaction.deferReply({ ephemeral: true });
+
     if (config?.verifiedRoleId) {
         const member = await interaction.guild.members.fetch(userId);
 
         if (member.roles.cache.has(config.verifiedRoleId)) {
-            return interaction.reply({
+            return interaction.editReply({
                 content: "You are already verified. You cannot use this verification panel again.",
                 ephemeral: true
             });
@@ -192,7 +240,7 @@ async function beginCaptcha(interaction) {
     }
 
     if (!config) {
-        return interaction.reply({
+        return interaction.editReply({
             content: "Verification has not been configured in this server.",
             ephemeral: true
         });
@@ -203,7 +251,7 @@ async function beginCaptcha(interaction) {
     if (Date.now() < cooldown) {
         const seconds = Math.ceil((cooldown - Date.now()) / 1000);
 
-        return interaction.reply({
+        return interaction.editReply({
             content: `Too many failed attempts. Try again in ${seconds} seconds.`,
             ephemeral: true
         });
@@ -213,7 +261,7 @@ async function beginCaptcha(interaction) {
 
     if (previous && Date.now() <= previous.expiresAt &&
         previous.attempts >= MAX_ATTEMPTS) {
-        return interaction.reply({
+        return interaction.editReply({
             content: "You have used all your attempts. Please wait for the cooldown.",
             ephemeral: true
         });
@@ -232,35 +280,13 @@ async function beginCaptcha(interaction) {
     };
 
     await saveStore();
+    captchaReplyInteractions.set(key, interaction);
 
-    const challengeExpiry = store.challenges[key].expiresAt;
-
-    setTimeout(async () => {
-        try {
-            const current = store.challenges[key];
-
-            // Only expire the exact challenge and deadline scheduled here.
-            if (!current || current.expiresAt !== challengeExpiry) return;
-            if (Date.now() < current.expiresAt) return;
-
-            delete store.challenges[key];
-            await saveStore();
-
-            await interaction.editReply({
-                content: "Verification Process Expired, Please Try Again.",
-                attachments: [],
-                components: []
-            }).catch(error => {
-                console.error("[VERIFICATION] Expiry message update failed:", error);
-            });
-
-            console.log("[VERIFICATION] CAPTCHA expired:", key);
-        } catch (error) {
-            console.error("[VERIFICATION] CAPTCHA expiry error:", error);
-        }
-    }, CAPTCHA_DURATION);
 
     const image = await createCaptchaImage(code);
+
+    store.challenges[key].expiresAt = Date.now() + CAPTCHA_DURATION;
+    await saveStore();
 
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -269,7 +295,7 @@ async function beginCaptcha(interaction) {
             .setStyle(ButtonStyle.Success)
     );
 
-    return interaction.reply({
+    await interaction.editReply({
         content: [
             "Enter the code displayed in the image.",
             "",
@@ -282,6 +308,8 @@ async function beginCaptcha(interaction) {
         components: [row],
         ephemeral: true
     });
+
+    scheduleCaptchaExpiry(key, store.challenges[key].expiresAt);
 }
 
 async function openCaptchaModal(interaction) {
@@ -324,11 +352,13 @@ async function submitCaptcha(interaction) {
     const userId = interaction.user.id;
     const key = userKey(guildId, userId);
 
+    await interaction.deferReply({ ephemeral: true });
+
     const challenge = store.challenges[key];
     const config = getConfig(guildId);
 
     if (!config) {
-        return interaction.reply({
+        return interaction.editReply({
             content: "Verification is not configured.",
             ephemeral: true
         });
@@ -338,14 +368,14 @@ async function submitCaptcha(interaction) {
         delete store.challenges[key];
         await saveStore();
 
-        return interaction.reply({
+        return interaction.editReply({
             content: "Your CAPTCHA expired. Please start again.",
             ephemeral: true
         });
     }
 
     if (store.cooldowns[key] && Date.now() < store.cooldowns[key]) {
-        return interaction.reply({
+        return interaction.editReply({
             content: "You are temporarily on cooldown.",
             ephemeral: true
         });
@@ -362,12 +392,13 @@ async function submitCaptcha(interaction) {
         challenge.attempts += 1;
 
         if (challenge.attempts >= MAX_ATTEMPTS) {
-            await interaction.reply({
+            await interaction.editReply({
                 content: "Both CAPTCHA attempts were incorrect. You have been kicked.",
                 ephemeral: true
             });
 
             delete store.challenges[key];
+            captchaReplyInteractions.delete(key);
             await saveStore();
 
             try {
@@ -394,23 +425,9 @@ async function submitCaptcha(interaction) {
 
         const resetExpiry = challenge.expiresAt;
 
-        setTimeout(async () => {
-            try {
-                const current = store.challenges[key];
+        scheduleCaptchaExpiry(key, resetExpiry);
 
-                if (!current || current.expiresAt !== resetExpiry) return;
-                if (Date.now() < resetExpiry) return;
-
-                delete store.challenges[key];
-                await saveStore();
-
-                console.log("[VERIFICATION] Reset CAPTCHA expired:", key);
-            } catch (error) {
-                console.error("[VERIFICATION] Reset expiry error:", error);
-            }
-        }, CAPTCHA_DURATION);
-
-        return interaction.reply({
+        return interaction.editReply({
             content: "Incorrect CAPTCHA. You have 1 attempt remaining. Your timer has been reset to 30 seconds.",
             ephemeral: true
         });
@@ -445,6 +462,7 @@ async function submitCaptcha(interaction) {
         }
 
         delete store.challenges[key];
+        captchaReplyInteractions.delete(key);
         delete store.cooldowns[key];
 
         store.verified[key] = {
@@ -468,7 +486,7 @@ async function submitCaptcha(interaction) {
     } catch (error) {
         console.error("[VERIFICATION] Role assignment failed:", error);
 
-        return interaction.reply({
+        return interaction.editReply({
             content: "Verification passed, but I couldn't update your roles. Please contact server staff.",
             ephemeral: true
         });
