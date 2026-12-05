@@ -1,3 +1,4 @@
+const OWNER_ROLE_IDS = (process.env.OWNER_ROLE_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
 const {
     ActionRowBuilder,
     ButtonBuilder,
