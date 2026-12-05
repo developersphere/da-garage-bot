@@ -147,10 +147,28 @@ async function sendLog(guild, config, title, description, color) {
 async function applyUnverifiedVisibility(guild, config = getConfig(guild.id)) {
     if (!config?.unverifiedRoleId) return;
 
-    const role = await guild.roles.fetch(config.unverifiedRoleId);
+    let role = guild.roles.cache.get(config.unverifiedRoleId);
 
     if (!role) {
-        console.error("[VERIFICATION] Unverified role not found:", config.unverifiedRoleId);
+        role = await guild.roles.fetch(config.unverifiedRoleId, {
+            force: true
+        }).catch(error => {
+            console.error(
+                "[VERIFICATION] Unverified role fetch failed:",
+                guild.id,
+                error.message
+            );
+            return null;
+        });
+    }
+
+    if (!role) {
+        console.error(
+            "[VERIFICATION] Unverified role not found:",
+            config.unverifiedRoleId,
+            "Guild:",
+            guild.id
+        );
         return;
     }
 
@@ -444,17 +462,30 @@ async function submitCaptcha(interaction) {
             captchaReplyInteractions.delete(key);
             await saveStore();
 
-            try {
-                const member = await guild.members.fetch(userId);
-                const botMember = guild.members.me ||
-                    await guild.members.fetchMe();
+            console.log("[VERIFICATION] Final CAPTCHA attempt failed:", userId);
 
-                if (member.id === guild.ownerId) {
-                    throw new Error("Cannot kick the server owner.");
-                }
+            delete store.challenges[key];
+            captchaReplyInteractions.delete(key);
+            await saveStore();
+
+            let kicked = false;
+            let kickError = null;
+
+            try {
+                console.log("[VERIFICATION] Fetching member:", userId);
+
+                const member = await guild.members.fetch(userId);
+                const botMember = await guild.members.fetchMe();
+
+                console.log("[VERIFICATION] Member fetched:", member.user.tag);
+                console.log("[VERIFICATION] Bot permissions:", botMember.permissions.toArray());
 
                 if (!botMember.permissions.has("KickMembers")) {
                     throw new Error("Bot is missing Kick Members permission.");
+                }
+
+                if (member.id === guild.ownerId) {
+                    throw new Error("Cannot kick the server owner.");
                 }
 
                 if (
@@ -463,48 +494,59 @@ async function submitCaptcha(interaction) {
                     ) <= 0
                 ) {
                     throw new Error(
-                        "Bot role must be higher than the member's highest role."
+                        "Bot's highest role must be above the member's highest role."
                     );
                 }
+
+                console.log("[VERIFICATION] Attempting kick:", userId);
 
                 await member.kick(
                     "Failed both verification CAPTCHA attempts."
                 );
 
-                await interaction.editReply({
-                    content: "Both CAPTCHA attempts were incorrect. You have been kicked.",
-                    attachments: [],
-                    components: []
-                });
-
-                await sendLog(
-                    guild,
-                    config,
-                    "Verification Failed",
-                    "Member: <@" + userId + ">\\nReason: Both CAPTCHA attempts were incorrect. Member successfully kicked.",
-                    0xE74C3C
-                ).catch(error => {
-                    console.error("[VERIFICATION] Kick log failed:", error.message);
-                });
+                kicked = true;
+                console.log("[VERIFICATION] Kick successful:", userId);
 
             } catch (error) {
-                console.error("[VERIFICATION] Kick failed:", error);
+                kickError = error;
+                console.error(
+                    "[VERIFICATION] Kick operation failed:",
+                    error.code || "NO_CODE",
+                    error.message
+                );
+            }
 
+            try {
                 await interaction.editReply({
-                    content: "Both CAPTCHA attempts were incorrect, but the bot could not remove you. Please contact server staff.",
+                    content: kicked
+                        ? "Both CAPTCHA attempts were incorrect. You have been kicked."
+                        : "Both CAPTCHA attempts were incorrect, but the kick failed. Please contact server staff.",
                     attachments: [],
                     components: []
                 });
+            } catch (error) {
+                console.error(
+                    "[VERIFICATION] Interaction update failed:",
+                    error.message
+                );
+            }
 
+            try {
                 await sendLog(
                     guild,
                     config,
-                    "Verification Kick Failed",
-                    "Member: <@" + userId + ">\\nError: " + error.message,
-                    0xE74C3C
-                ).catch(logError => {
-                    console.error("[VERIFICATION] Failure log failed:", logError.message);
-                });
+                    kicked ? "Verification Failed" : "Verification Kick Failed",
+                    "Member: <@" + userId + ">\\n" +
+                    (kicked
+                        ? "Reason: Both CAPTCHA attempts were incorrect. Member successfully kicked."
+                        : "Kick error: " + (kickError?.message || "Unknown error")),
+                    kicked ? 0xE74C3C : 0xE67E22
+                );
+            } catch (error) {
+                console.error(
+                    "[VERIFICATION] Verification log failed:",
+                    error.message
+                );
             }
 
             return;
@@ -533,7 +575,7 @@ async function submitCaptcha(interaction) {
                 "Incorrect CAPTCHA. Here is your new challenge.",
                 "",
                 "-# You have 30 seconds and 1 attempt remaining. Doing nothing cancels the verification process."
-            ].join("\\n"),
+            ].join("\n"),
             attachments: [],
             files: [{
                 attachment: newImage,
