@@ -215,4 +215,6 @@ require("./reaction-roles").registerReactionRoles(client);
 require("./applications").registerApplications(client);
 require("../verification").setupVerification(client);
 
+require("./systems/presence").initializePresence(client);
+
 client.login(process.env.DISCORD_TOKEN);
