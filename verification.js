@@ -538,11 +538,6 @@ function setupVerification(client) {
     loadStore().then(() => {
         console.log("[VERIFICATION] Storage loaded.");
 
-        const refresh = () => {
-            refreshVerificationPanels(client).catch(error => {
-                console.error("[VERIFICATION] Startup refresh failed:", error);
-            });
-        };
 
         if (client.isReady()) {
             refresh();
