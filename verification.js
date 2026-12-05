@@ -144,6 +144,51 @@ async function sendLog(guild, config, title, description, color) {
     }
 }
 
+async function applyUnverifiedVisibility(guild, config = getConfig(guild.id)) {
+    if (!config?.unverifiedRoleId) return;
+
+    const role = await guild.roles.fetch(config.unverifiedRoleId);
+
+    if (!role) {
+        console.error("[VERIFICATION] Unverified role not found:", config.unverifiedRoleId);
+        return;
+    }
+
+    const channels = await guild.channels.fetch();
+    const visibleCategory = channels.get("1465191584898355425");
+
+    if (!visibleCategory || visibleCategory.type !== 4) {
+        console.error("[VERIFICATION] Visible verification category not found:", "1465191584898355425");
+        return;
+    }
+
+    for (const channel of channels.values()) {
+        if (!channel?.permissionOverwrites) continue;
+
+        // Keep the designated verification category visible.
+        if (channel.id === "1465191584898355425") {
+            await channel.permissionOverwrites.edit(
+                role.id,
+                { ViewChannel: true },
+                { reason: "Verification access: designated category" }
+            );
+            continue;
+        }
+
+        // Preserve individual permissions inside the designated category.
+        if (channel.parentId === "1465191584898355425") continue;
+
+        // Hide every other category, channel, and uncategorized channel.
+        await channel.permissionOverwrites.edit(
+            role.id,
+            { ViewChannel: false },
+            { reason: "Temporary verification access restriction" }
+        );
+    }
+
+    console.log("[VERIFICATION] Unverified visibility synchronized:", guild.id);
+}
+
 async function assignUnverified(member, config) {
     if (!config) return;
 
@@ -176,6 +221,8 @@ async function assignUnverified(member, config) {
                 "Automatic verification role"
             );
         }
+
+        await applyUnverifiedVisibility(member.guild, config);
     } catch (error) {
         console.error(
             "[VERIFICATION] Could not assign unverified role:",
@@ -559,6 +606,12 @@ function setupVerification(client) {
             refreshVerificationPanels(client).catch(error => {
                 console.error("[VERIFICATION] Startup panel refresh failed:", error);
             });
+
+            for (const guild of client.guilds.cache.values()) {
+                applyUnverifiedVisibility(guild).catch(error => {
+                    console.error("[VERIFICATION] Startup visibility sync failed:", guild.id, error);
+                });
+            }
         };
 
 
@@ -569,6 +622,23 @@ function setupVerification(client) {
         }
     }).catch(error => {
         console.error("[VERIFICATION] Storage initialization failed:", error);
+    });
+
+    client.on("channelCreate", async channel => {
+        if (!channel.guild) return;
+
+        await applyUnverifiedVisibility(channel.guild).catch(error => {
+            console.error("[VERIFICATION] New channel visibility sync failed:", error);
+        });
+    });
+
+    client.on("channelUpdate", async (oldChannel, newChannel) => {
+        if (!newChannel.guild) return;
+        if (oldChannel.parentId === newChannel.parentId) return;
+
+        await applyUnverifiedVisibility(newChannel.guild).catch(error => {
+            console.error("[VERIFICATION] Moved channel visibility sync failed:", error);
+        });
     });
 
     client.on("guildMemberAdd", async member => {
