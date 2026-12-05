@@ -1,3 +1,4 @@
+const { createCaptchaImage } = require("./captcha-image");
 const OWNER_ROLE_IDS = (process.env.OWNER_ROLE_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
 const {
     ActionRowBuilder,
@@ -211,20 +212,7 @@ async function beginCaptcha(interaction) {
 
     await saveStore();
 
-    const embed = new EmbedBuilder()
-        .setColor(0xE67E22)
-        .setTitle("CAPTCHA Verification")
-        .setDescription(
-            [
-                "Enter the code below to verify your account.",
-                "",
-                `**${code}**`,
-                "",
-                "The code expires in 5 minutes.",
-                "You have up to 5 attempts."
-            ].join("\n")
-        )
-        .setFooter({ text: "Da Garage Bot Verification" });
+    const image = await createCaptchaImage(code);
 
     const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -234,7 +222,11 @@ async function beginCaptcha(interaction) {
     );
 
     return interaction.reply({
-        embeds: [embed],
+        content: "Enter the code displayed in the image.",
+        files: [{
+            attachment: image,
+            name: "verification-captcha.png"
+        }],
         components: [row],
         ephemeral: true
     });
