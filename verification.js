@@ -444,8 +444,9 @@ async function handleCommand(message) {
         `${PREFIX}verifyreset`
     ].includes(command)) return;
 
-    if (!isAdministrator(message.member)) {
-        return message.reply("You need Administrator permission to use this command.");
+    const isOwner = message.member.roles.cache.some(role => OWNER_ROLE_IDS.includes(role.id));
+    if (!isAdministrator(message.member) && !isOwner) {
+        return message.reply("You need an Owner Role or Administrator permission to use this command.");
     }
 
     const guildId = message.guild.id;
