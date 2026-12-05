@@ -550,7 +550,7 @@ async function submitCaptcha(interaction) {
                     guild,
                     config,
                     kicked ? "Verification Failed" : "Verification Kick Failed",
-                    "Member: <@" + userId + ">\\n" +
+                    "Member: <@" + userId + ">\n" +
                     (kicked
                         ? "Reason: Both CAPTCHA attempts were incorrect. Member successfully kicked."
                         : "Kick error: " + (kickError?.message || "Unknown error")),
