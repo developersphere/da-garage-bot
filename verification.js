@@ -180,6 +180,17 @@ async function beginCaptcha(interaction) {
     const key = userKey(guildId, userId);
     const config = getConfig(guildId);
 
+    if (config?.verifiedRoleId) {
+        const member = await interaction.guild.members.fetch(userId);
+
+        if (member.roles.cache.has(config.verifiedRoleId)) {
+            return interaction.reply({
+                content: "You are already verified. You cannot use this verification panel again.",
+                ephemeral: true
+            });
+        }
+    }
+
     if (!config) {
         return interaction.reply({
             content: "Verification has not been configured in this server.",
