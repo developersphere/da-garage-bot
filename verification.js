@@ -246,6 +246,14 @@ async function beginCaptcha(interaction) {
             delete store.challenges[key];
             await saveStore();
 
+            await interaction.editReply({
+                content: "Verification Process Expired, Please Try Again.",
+                attachments: [],
+                components: []
+            }).catch(error => {
+                console.error("[VERIFICATION] Expiry message update failed:", error);
+            });
+
             console.log("[VERIFICATION] CAPTCHA expired:", key);
         } catch (error) {
             console.error("[VERIFICATION] CAPTCHA expiry error:", error);
@@ -261,12 +269,11 @@ async function beginCaptcha(interaction) {
             .setStyle(ButtonStyle.Success)
     );
 
-    await interaction.reply({
+    return interaction.reply({
         content: [
             "Enter the code displayed in the image.",
             "",
-            "-# You have 30 seconds before the deadline. You also have two attempts. Doing nothing cancels the verification process.",
-            "-# Time remaining: 30 seconds"
+            "-# You have 30 seconds to complete verification and two attempts. Doing nothing cancels the verification process."
         ].join("\n"),
         files: [{
             attachment: image,
@@ -275,56 +282,6 @@ async function beginCaptcha(interaction) {
         components: [row],
         ephemeral: true
     });
-
-    const originalHash = store.challenges[key].hash;
-    let previousRemaining = 30;
-
-    const countdown = setInterval(async () => {
-        try {
-            const current = store.challenges[key];
-
-            if (!current || current.hash !== originalHash) {
-                clearInterval(countdown);
-                return;
-            }
-
-            const remaining = Math.max(
-                0,
-                Math.ceil((current.expiresAt - Date.now()) / 1000)
-            );
-
-            if (remaining <= 0) {
-                delete store.challenges[key];
-                await saveStore();
-                clearInterval(countdown);
-
-                await interaction.editReply({
-                    content: "Verification expired. The process has been cancelled. Press Verify to start again.",
-                    components: []
-                }).catch(() => {});
-
-                return;
-            }
-
-            if (remaining !== previousRemaining) {
-                previousRemaining = remaining;
-
-                await interaction.editReply({
-                    content: [
-                        "Enter the code displayed in the image.",
-                        "",
-                        "-# You have 30 seconds before the deadline. You also have two attempts. Doing nothing cancels the verification process.",
-                        `-# Time remaining: ${remaining} seconds`
-                    ].join("\n")
-                });
-            }
-        } catch (error) {
-            clearInterval(countdown);
-            console.error("[VERIFICATION] Countdown error:", error);
-        }
-    }, 1000);
-
-    return;
 }
 
 async function openCaptchaModal(interaction) {
