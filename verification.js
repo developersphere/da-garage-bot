@@ -145,6 +145,7 @@ async function sendLog(guild, config, title, description, color) {
 }
 
 async function applyUnverifiedVisibility(guild, config = getConfig(guild.id)) {
+    if (guild.id !== "1462298009827279022") return;
     if (!config?.unverifiedRoleId) return;
 
     let role = guild.roles.cache.get(config.unverifiedRoleId);
