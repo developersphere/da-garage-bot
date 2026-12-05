@@ -435,48 +435,111 @@ async function submitCaptcha(interaction) {
 
     const submittedHash = hashCode(submitted, key);
 
+
     if (!safeCompare(challenge.hash, submittedHash)) {
         challenge.attempts += 1;
 
         if (challenge.attempts >= MAX_ATTEMPTS) {
-            await interaction.editReply({
-                content: "Both CAPTCHA attempts were incorrect. You have been kicked.",
-                ephemeral: true
-            });
-
             delete store.challenges[key];
             captchaReplyInteractions.delete(key);
             await saveStore();
 
             try {
-                await interaction.member.kick(
+                const member = await guild.members.fetch(userId);
+                const botMember = guild.members.me ||
+                    await guild.members.fetchMe();
+
+                if (member.id === guild.ownerId) {
+                    throw new Error("Cannot kick the server owner.");
+                }
+
+                if (!botMember.permissions.has("KickMembers")) {
+                    throw new Error("Bot is missing Kick Members permission.");
+                }
+
+                if (
+                    botMember.roles.highest.comparePositionTo(
+                        member.roles.highest
+                    ) <= 0
+                ) {
+                    throw new Error(
+                        "Bot role must be higher than the member's highest role."
+                    );
+                }
+
+                await member.kick(
                     "Failed both verification CAPTCHA attempts."
                 );
+
+                await interaction.editReply({
+                    content: "Both CAPTCHA attempts were incorrect. You have been kicked.",
+                    attachments: [],
+                    components: []
+                });
 
                 await sendLog(
                     guild,
                     config,
                     "Verification Failed",
-                    `Member: <@${userId}>\nReason: Both CAPTCHA attempts were incorrect.`,
+                    "Member: <@" + userId + ">\\nReason: Both CAPTCHA attempts were incorrect. Member successfully kicked.",
                     0xE74C3C
-                );
+                ).catch(error => {
+                    console.error("[VERIFICATION] Kick log failed:", error.message);
+                });
+
             } catch (error) {
-                console.error("[VERIFICATION] Kick failed:", error.message);
+                console.error("[VERIFICATION] Kick failed:", error);
+
+                await interaction.editReply({
+                    content: "Both CAPTCHA attempts were incorrect, but the bot could not remove you. Please contact server staff.",
+                    attachments: [],
+                    components: []
+                });
+
+                await sendLog(
+                    guild,
+                    config,
+                    "Verification Kick Failed",
+                    "Member: <@" + userId + ">\\nError: " + error.message,
+                    0xE74C3C
+                ).catch(logError => {
+                    console.error("[VERIFICATION] Failure log failed:", logError.message);
+                });
             }
 
             return;
         }
 
+        // Generate a completely new CAPTCHA for the final attempt.
+        const newCode = createCode();
+        const newImage = await createCaptchaImage(newCode);
+
+        challenge.hash = hashCode(newCode, key);
         challenge.expiresAt = Date.now() + CAPTCHA_DURATION;
+
         await saveStore();
 
-        const resetExpiry = challenge.expiresAt;
+        scheduleCaptchaExpiry(key, challenge.expiresAt);
 
-        scheduleCaptchaExpiry(key, resetExpiry);
+        const newRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setCustomId("garage_verify:input")
+                .setLabel("Enter CAPTCHA")
+                .setStyle(ButtonStyle.Success)
+        );
 
         return interaction.editReply({
-            content: "Incorrect CAPTCHA. You have 1 attempt remaining. Your timer has been reset to 30 seconds.",
-            ephemeral: true
+            content: [
+                "Incorrect CAPTCHA. Here is your new challenge.",
+                "",
+                "-# You have 30 seconds and 1 attempt remaining. Doing nothing cancels the verification process."
+            ].join("\\n"),
+            attachments: [],
+            files: [{
+                attachment: newImage,
+                name: "verification-captcha.png"
+            }],
+            components: [newRow]
         });
     }
     try {
