@@ -499,12 +499,13 @@ async function handleCommand(message) {
             return message.reply("The configured verification channel is unavailable.");
         }
 
-        const panel = await channel.send(createPanel());
+        const result = await upsertVerificationPanel(channel, config);
 
-        config.panelMessageId = panel.id;
-        await saveStore();
-
-        return message.reply(`Verification panel published in ${channel}.`);
+        return message.reply(
+            result.updated
+                ? `Verification panel updated in ${channel}.`
+                : `Verification panel published in ${channel}.`
+        );
     }
 
     if (command === `${PREFIX}verifyinfo`) {
@@ -551,9 +552,90 @@ async function handleCommand(message) {
     }
 }
 
+
+async function upsertVerificationPanel(channel, config) {
+    let panel = null;
+
+    if (config.panelMessageId) {
+        try {
+            panel = await channel.messages.fetch(config.panelMessageId);
+        } catch (error) {
+            if (error.code !== 10008) throw error;
+        }
+    }
+
+    if (panel) {
+        await panel.edit(createPanel());
+        return { panel, updated: true };
+    }
+
+    panel = await channel.send(createPanel());
+    config.panelMessageId = panel.id;
+    await saveStore();
+
+    return { panel, updated: false };
+}
+
+async function refreshVerificationPanels(client) {
+    let changed = false;
+
+    for (const [guildId, config] of Object.entries(store.configs)) {
+        try {
+            const guild = await client.guilds.fetch(guildId);
+            const channel = await guild.channels.fetch(config.channelId);
+
+            if (!channel || !channel.isTextBased() ||
+                !channel.messages || !channel.send) {
+                console.warn("[VERIFICATION] Panel channel unavailable:", guildId);
+                continue;
+            }
+
+            let panel = null;
+
+            if (config.panelMessageId) {
+                try {
+                    panel = await channel.messages.fetch(config.panelMessageId);
+                } catch (error) {
+                    if (error.code !== 10008) throw error;
+                }
+            }
+
+            if (panel) {
+                await panel.edit(createPanel());
+                console.log("[VERIFICATION] Panel refreshed:", guildId);
+            } else {
+                panel = await channel.send(createPanel());
+                config.panelMessageId = panel.id;
+                changed = true;
+                console.log("[VERIFICATION] Replacement panel published:", guildId);
+            }
+        } catch (error) {
+            console.error(
+                "[VERIFICATION] Could not refresh panel:",
+                guildId,
+                error.message
+            );
+        }
+    }
+
+    if (changed) await saveStore();
+}
+
 function setupVerification(client) {
     loadStore().then(() => {
         console.log("[VERIFICATION] Storage loaded.");
+
+        const refresh = () => {
+            refreshVerificationPanels(client).catch(error => {
+                console.error("[VERIFICATION] Startup refresh failed:", error);
+            });
+        };
+
+        if (client.isReady()) {
+            refresh();
+        } else {
+            client.once("ready", refresh);
+        }
     }).catch(error => {
         console.error("[VERIFICATION] Storage initialization failed:", error);
     });
