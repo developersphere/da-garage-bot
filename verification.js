@@ -418,13 +418,26 @@ async function submitCaptcha(interaction) {
     const userId = interaction.user.id;
     const key = userKey(guildId, userId);
 
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferUpdate();
+
+    const originalCaptchaInteraction = captchaReplyInteractions.get(key);
+
+    const updateCaptchaMessage = async options => {
+        if (originalCaptchaInteraction) {
+            return originalCaptchaInteraction.editReply(options);
+        }
+
+        return interaction.followUp({
+            ...options,
+            ephemeral: true
+        });
+    };
 
     const challenge = store.challenges[key];
     const config = getConfig(guildId);
 
     if (!config) {
-        return interaction.editReply({
+        return updateCaptchaMessage({
             content: "Verification is not configured.",
             ephemeral: true
         });
@@ -434,14 +447,14 @@ async function submitCaptcha(interaction) {
         delete store.challenges[key];
         await saveStore();
 
-        return interaction.editReply({
+        return updateCaptchaMessage({
             content: "Your CAPTCHA expired. Please start again.",
             ephemeral: true
         });
     }
 
     if (store.cooldowns[key] && Date.now() < store.cooldowns[key]) {
-        return interaction.editReply({
+        return updateCaptchaMessage({
             content: "You are temporarily on cooldown.",
             ephemeral: true
         });
@@ -518,7 +531,7 @@ async function submitCaptcha(interaction) {
             }
 
             try {
-                await interaction.editReply({
+                await updateCaptchaMessage({
                     content: kicked
                         ? "Both CAPTCHA attempts were incorrect. You have been kicked."
                         : "Both CAPTCHA attempts were incorrect, but the kick failed. Please contact server staff.",
@@ -571,7 +584,7 @@ async function submitCaptcha(interaction) {
                 .setStyle(ButtonStyle.Success)
         );
 
-        return interaction.editReply({
+        return updateCaptchaMessage({
             content: [
                 "Incorrect CAPTCHA. Here is your new challenge.",
                 "",
@@ -624,7 +637,7 @@ async function submitCaptcha(interaction) {
 
         await saveStore();
 
-        await interaction.editReply({
+        await updateCaptchaMessage({
             content: "Verification successful! You now have access to the server.",
             ephemeral: true
         });
@@ -639,7 +652,7 @@ async function submitCaptcha(interaction) {
     } catch (error) {
         console.error("[VERIFICATION] Role assignment failed:", error);
 
-        return interaction.editReply({
+        return updateCaptchaMessage({
             content: "Verification passed, but I couldn't update your roles. Please contact server staff.",
             ephemeral: true
         });
