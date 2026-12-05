@@ -518,7 +518,7 @@ async function submitCaptcha(interaction) {
 
         await saveStore();
 
-        await interaction.reply({
+        await interaction.editReply({
             content: "Verification successful! You now have access to the server.",
             ephemeral: true
         });
