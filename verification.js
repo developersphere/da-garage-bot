@@ -534,9 +534,46 @@ function createPanel() {
 }
 
 
+async function refreshVerificationPanels(client) {
+    for (const [guildId, config] of Object.entries(store.configs)) {
+        if (!config.channelId) continue;
+
+        try {
+            const channel = await client.channels.fetch(config.channelId);
+
+            if (!channel || !channel.isTextBased() || !channel.messages) {
+                console.error("[VERIFICATION] Invalid panel channel:", config.channelId);
+                continue;
+            }
+
+            let message = config.panelMessageId
+                ? await channel.messages.fetch(config.panelMessageId).catch(() => null)
+                : null;
+
+            if (message) {
+                await message.edit(createPanel());
+                console.log("[VERIFICATION] Panel refreshed for guild:", guildId);
+            } else {
+                message = await channel.send(createPanel());
+                config.panelMessageId = message.id;
+                await saveStore();
+                console.log("[VERIFICATION] Panel published for guild:", guildId);
+            }
+        } catch (error) {
+            console.error("[VERIFICATION] Panel publish failed for guild:", guildId, error);
+        }
+    }
+}
+
 function setupVerification(client) {
     loadStore().then(() => {
         console.log("[VERIFICATION] Storage loaded.");
+
+        const refresh = () => {
+            refreshVerificationPanels(client).catch(error => {
+                console.error("[VERIFICATION] Startup panel refresh failed:", error);
+            });
+        };
 
 
         if (client.isReady()) {
@@ -590,4 +627,4 @@ function setupVerification(client) {
     console.log("[VERIFICATION] Module initialized.");
 }
 
-module.exports = { setupVerification };
+module.exports = { setupVerification, createPanel };

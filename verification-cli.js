@@ -1,3 +1,6 @@
+require("dotenv").config();
+
+const { createPanel } = require("./verification");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -61,13 +64,88 @@ if (command === "setup") {
     console.log("Unverified role:", UNVERIFIED);
     console.log("Verified role:", VERIFIED);
 } else if (command === "panel") {
-    if (!guildId || !data.configs[guildId]) {
-        console.error("Configure this guild first with !verify setup.");
-        process.exit(1);
-    }
+    (async () => {
+        const config = data.configs[guildId];
 
-    console.log("Panel configuration exists.");
-    console.log("The bot will publish or refresh the panel on startup.");
+        if (!guildId || !config) {
+            throw new Error("Configure this guild first with ./!verify setup.");
+        }
+
+        if (!config.channelId) {
+            throw new Error("No verification channel is configured.");
+        }
+
+        const token = process.env.DISCORD_TOKEN;
+        if (!token) {
+            throw new Error("DISCORD_TOKEN is missing from your local .env file.");
+        }
+
+        const headers = {
+            Authorization: `Bot ${token}`,
+            "Content-Type": "application/json"
+        };
+
+        const api = "https://discord.com/api/v10";
+        const meResponse = await fetch(`${api}/users/@me`, { headers });
+
+        if (!meResponse.ok) {
+            throw new Error("Discord authentication failed. Check your local bot token.");
+        }
+
+        const bot = await meResponse.json();
+
+        const messagesResponse = await fetch(
+            `${api}/channels/${config.channelId}/messages?limit=50`,
+            { headers }
+        );
+
+        if (!messagesResponse.ok) {
+            throw new Error("Cannot read the verification channel. Check channel permissions.");
+        }
+
+        const messages = await messagesResponse.json();
+
+        const existing = messages.find(message =>
+            message.author?.id === bot.id &&
+            message.embeds?.some(embed =>
+                embed.title === "Server Verification"
+            )
+        );
+
+        const panel = createPanel();
+
+        const body = {
+            embeds: panel.embeds.map(embed => embed.toJSON()),
+            components: panel.components.map(component => component.toJSON())
+        };
+
+        const url = existing
+            ? `${api}/channels/${config.channelId}/messages/${existing.id}`
+            : `${api}/channels/${config.channelId}/messages`;
+
+        const response = await fetch(url, {
+            method: existing ? "PATCH" : "POST",
+            headers,
+            body: JSON.stringify(body)
+        });
+
+        if (!response.ok) {
+            const details = await response.text();
+            throw new Error(`Discord rejected the panel: ${response.status} ${details}`);
+        }
+
+        const published = await response.json();
+
+        config.panelMessageId = published.id;
+        save(data);
+
+        console.log(existing ? "Verification panel updated." : "Verification panel published.");
+        console.log("Channel:", config.channelId);
+        console.log("Message:", published.id);
+    })().catch(error => {
+        console.error("[VERIFY PANEL]", error.message);
+        process.exitCode = 1;
+    });
 } else if (command === "info") {
     if (!guildId || !data.configs[guildId]) {
         console.error("No verification configuration found.");
