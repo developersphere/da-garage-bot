@@ -18,11 +18,14 @@ const path = require("path");
 
 const DATA_DIR = path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "verification.json");
+const DEFAULT_UNVERIFIED_ROLE_ID = "1578722356812054538";
+const DEFAULT_VERIFIED_ROLE_ID = "1576208181779112106";
+
 
 const PREFIX = "!";
 const CODE_LENGTH = 6;
-const CAPTCHA_DURATION = 5 * 60 * 1000;
-const MAX_ATTEMPTS = 5;
+const CAPTCHA_DURATION = 30 * 1000;
+const MAX_ATTEMPTS = 2;
 const COOLDOWN_DURATION = 60 * 1000;
 
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -106,7 +109,14 @@ function safeCompare(a, b) {
 }
 
 function getConfig(guildId) {
-    return store.configs[guildId] || null;
+    if (!store.configs[guildId]) {
+        store.configs[guildId] = {
+            unverifiedRoleId: DEFAULT_UNVERIFIED_ROLE_ID,
+            verifiedRoleId: DEFAULT_VERIFIED_ROLE_ID
+        };
+    }
+
+    return store.configs[guildId];
 }
 
 function isAdministrator(member) {
@@ -212,6 +222,25 @@ async function beginCaptcha(interaction) {
 
     await saveStore();
 
+    const challengeExpiry = store.challenges[key].expiresAt;
+
+    setTimeout(async () => {
+        try {
+            const current = store.challenges[key];
+
+            // Only expire the exact challenge and deadline scheduled here.
+            if (!current || current.expiresAt !== challengeExpiry) return;
+            if (Date.now() < current.expiresAt) return;
+
+            delete store.challenges[key];
+            await saveStore();
+
+            console.log("[VERIFICATION] CAPTCHA expired:", key);
+        } catch (error) {
+            console.error("[VERIFICATION] CAPTCHA expiry error:", error);
+        }
+    }, CAPTCHA_DURATION);
+
     const image = await createCaptchaImage(code);
 
     const row = new ActionRowBuilder().addComponents(
@@ -221,8 +250,13 @@ async function beginCaptcha(interaction) {
             .setStyle(ButtonStyle.Success)
     );
 
-    return interaction.reply({
-        content: "Enter the code displayed in the image.",
+    await interaction.reply({
+        content: [
+            "Enter the code displayed in the image.",
+            "",
+            "-# You have 30 seconds before the deadline. You also have two attempts. Doing nothing cancels the verification process.",
+            "-# Time remaining: 30 seconds"
+        ].join("\n"),
         files: [{
             attachment: image,
             name: "verification-captcha.png"
@@ -230,6 +264,56 @@ async function beginCaptcha(interaction) {
         components: [row],
         ephemeral: true
     });
+
+    const originalHash = store.challenges[key].hash;
+    let previousRemaining = 30;
+
+    const countdown = setInterval(async () => {
+        try {
+            const current = store.challenges[key];
+
+            if (!current || current.hash !== originalHash) {
+                clearInterval(countdown);
+                return;
+            }
+
+            const remaining = Math.max(
+                0,
+                Math.ceil((current.expiresAt - Date.now()) / 1000)
+            );
+
+            if (remaining <= 0) {
+                delete store.challenges[key];
+                await saveStore();
+                clearInterval(countdown);
+
+                await interaction.editReply({
+                    content: "Verification expired. The process has been cancelled. Press Verify to start again.",
+                    components: []
+                }).catch(() => {});
+
+                return;
+            }
+
+            if (remaining !== previousRemaining) {
+                previousRemaining = remaining;
+
+                await interaction.editReply({
+                    content: [
+                        "Enter the code displayed in the image.",
+                        "",
+                        "-# You have 30 seconds before the deadline. You also have two attempts. Doing nothing cancels the verification process.",
+                        `-# Time remaining: ${remaining} seconds`
+                    ].join("\n")
+                });
+            }
+        } catch (error) {
+            clearInterval(countdown);
+            console.error("[VERIFICATION] Countdown error:", error);
+        }
+    }, 1000);
+
+    return;
 }
 
 async function openCaptchaModal(interaction) {
@@ -310,33 +394,59 @@ async function submitCaptcha(interaction) {
         challenge.attempts += 1;
 
         if (challenge.attempts >= MAX_ATTEMPTS) {
-            delete store.challenges[key];
-            store.cooldowns[key] = Date.now() + COOLDOWN_DURATION;
-
-            await saveStore();
-
-            await sendLog(
-                guild,
-                config,
-                "CAPTCHA Attempts Exhausted",
-                `Member: <@${userId}>\nAttempts: ${MAX_ATTEMPTS}`,
-                0xE74C3C
-            );
-
-            return interaction.reply({
-                content: "Too many incorrect attempts. Please wait 60 seconds before trying again.",
+            await interaction.reply({
+                content: "Both CAPTCHA attempts were incorrect. You have been kicked.",
                 ephemeral: true
             });
+
+            delete store.challenges[key];
+            await saveStore();
+
+            try {
+                await interaction.member.kick(
+                    "Failed both verification CAPTCHA attempts."
+                );
+
+                await sendLog(
+                    guild,
+                    config,
+                    "Verification Failed",
+                    `Member: <@${userId}>\nReason: Both CAPTCHA attempts were incorrect.`,
+                    0xE74C3C
+                );
+            } catch (error) {
+                console.error("[VERIFICATION] Kick failed:", error.message);
+            }
+
+            return;
         }
 
+        challenge.expiresAt = Date.now() + CAPTCHA_DURATION;
         await saveStore();
 
+        const resetExpiry = challenge.expiresAt;
+
+        setTimeout(async () => {
+            try {
+                const current = store.challenges[key];
+
+                if (!current || current.expiresAt !== resetExpiry) return;
+                if (Date.now() < resetExpiry) return;
+
+                delete store.challenges[key];
+                await saveStore();
+
+                console.log("[VERIFICATION] Reset CAPTCHA expired:", key);
+            } catch (error) {
+                console.error("[VERIFICATION] Reset expiry error:", error);
+            }
+        }, CAPTCHA_DURATION);
+
         return interaction.reply({
-            content: `Incorrect CAPTCHA. Attempts remaining: ${MAX_ATTEMPTS - challenge.attempts}.`,
+            content: "Incorrect CAPTCHA. You have 1 attempt remaining. Your timer has been reset to 30 seconds.",
             ephemeral: true
         });
     }
-
     try {
         const member = await guild.members.fetch(userId);
 
@@ -423,203 +533,6 @@ function createPanel() {
     return { embeds: [embed], components: [row] };
 }
 
-async function handleCommand(message) {
-    if (!message.guild || message.author.bot) return;
-
-    const args = message.content.trim().split(/\s+/);
-    const command = args[0].toLowerCase();
-
-    if (![
-        `${PREFIX}verifysetup`,
-        `${PREFIX}verifypanel`,
-        `${PREFIX}verifyinfo`,
-        `${PREFIX}verifyreset`
-    ].includes(command)) return;
-
-    const isOwner = message.member.roles.cache.some(role => OWNER_ROLE_IDS.includes(role.id));
-    if (!isAdministrator(message.member) && !isOwner) {
-        return message.reply("You need an Owner Role or Administrator permission to use this command.");
-    }
-
-    const guildId = message.guild.id;
-    const config = getConfig(guildId);
-
-    if (command === `${PREFIX}verifysetup`) {
-        const channel = message.mentions.channels.first();
-        const roles = [...message.mentions.roles.values()];
-        const unverifiedRole = roles[0];
-        const verifiedRole = roles[1];
-        const logChannel = [...message.mentions.channels.values()][1] || null;
-
-        if (!channel || channel.type !== ChannelType.GuildText ||
-            !unverifiedRole || !verifiedRole ||
-            unverifiedRole.id === verifiedRole.id) {
-            return message.reply(
-                "Usage: `!verifysetup #channel @Unverified @Verified [#logs]`"
-            );
-        }
-
-        if (unverifiedRole.position >= message.guild.members.me.roles.highest.position ||
-            verifiedRole.position >= message.guild.members.me.roles.highest.position) {
-            return message.reply(
-                "Both verification roles must be below my highest role in Server Settings → Roles."
-            );
-        }
-
-        store.configs[guildId] = {
-            channelId: channel.id,
-            unverifiedRoleId: unverifiedRole.id,
-            verifiedRoleId: verifiedRole.id,
-            logChannelId: logChannel ? logChannel.id : null
-        };
-
-        await saveStore();
-
-        return message.reply(
-            [
-                "**Verification configured successfully.**",
-                `Channel: ${channel}`,
-                `Unverified role: ${unverifiedRole}`,
-                `Verified role: ${verifiedRole}`,
-                `Logs: ${logChannel || "Disabled"}`,
-                "",
-                "Run `!verifypanel` to publish the verification panel."
-            ].join("\n")
-        );
-    }
-
-    if (!config) {
-        return message.reply("Verification is not configured. Run `!verifysetup` first.");
-    }
-
-    if (command === `${PREFIX}verifypanel`) {
-        const channel = await message.guild.channels.fetch(config.channelId);
-
-        if (!channel || !channel.isTextBased()) {
-            return message.reply("The configured verification channel is unavailable.");
-        }
-
-        const result = await upsertVerificationPanel(channel, config);
-
-        return message.reply(
-            result.updated
-                ? `Verification panel updated in ${channel}.`
-                : `Verification panel published in ${channel}.`
-        );
-    }
-
-    if (command === `${PREFIX}verifyinfo`) {
-        const verifiedCount = Object.keys(store.verified)
-            .filter(key => key.startsWith(`${guildId}:`))
-            .length;
-
-        const embed = new EmbedBuilder()
-            .setColor(0x5865F2)
-            .setTitle("Verification Statistics")
-            .addFields(
-                { name: "Verified through this system", value: String(verifiedCount), inline: true },
-                { name: "Verification channel", value: `<#${config.channelId}>`, inline: true }
-            )
-            .setTimestamp();
-
-        return message.reply({ embeds: [embed] });
-    }
-
-    if (command === `${PREFIX}verifyreset`) {
-        const member = message.mentions.members.first();
-
-        if (!member) {
-            return message.reply("Usage: `!verifyreset @member`");
-        }
-
-        const key = userKey(guildId, member.id);
-
-        delete store.challenges[key];
-        delete store.cooldowns[key];
-        delete store.verified[key];
-
-        try {
-            await member.roles.remove(config.verifiedRoleId);
-            await member.roles.add(config.unverifiedRoleId);
-        } catch (error) {
-            console.error("[VERIFICATION] Reset role error:", error);
-            return message.reply("Could not update the member's roles. Check my role permissions and hierarchy.");
-        }
-
-        await saveStore();
-
-        return message.reply(`Reset verification for ${member}.`);
-    }
-}
-
-
-async function upsertVerificationPanel(channel, config) {
-    let panel = null;
-
-    if (config.panelMessageId) {
-        try {
-            panel = await channel.messages.fetch(config.panelMessageId);
-        } catch (error) {
-            if (error.code !== 10008) throw error;
-        }
-    }
-
-    if (panel) {
-        await panel.edit(createPanel());
-        return { panel, updated: true };
-    }
-
-    panel = await channel.send(createPanel());
-    config.panelMessageId = panel.id;
-    await saveStore();
-
-    return { panel, updated: false };
-}
-
-async function refreshVerificationPanels(client) {
-    let changed = false;
-
-    for (const [guildId, config] of Object.entries(store.configs)) {
-        try {
-            const guild = await client.guilds.fetch(guildId);
-            const channel = await guild.channels.fetch(config.channelId);
-
-            if (!channel || !channel.isTextBased() ||
-                !channel.messages || !channel.send) {
-                console.warn("[VERIFICATION] Panel channel unavailable:", guildId);
-                continue;
-            }
-
-            let panel = null;
-
-            if (config.panelMessageId) {
-                try {
-                    panel = await channel.messages.fetch(config.panelMessageId);
-                } catch (error) {
-                    if (error.code !== 10008) throw error;
-                }
-            }
-
-            if (panel) {
-                await panel.edit(createPanel());
-                console.log("[VERIFICATION] Panel refreshed:", guildId);
-            } else {
-                panel = await channel.send(createPanel());
-                config.panelMessageId = panel.id;
-                changed = true;
-                console.log("[VERIFICATION] Replacement panel published:", guildId);
-            }
-        } catch (error) {
-            console.error(
-                "[VERIFICATION] Could not refresh panel:",
-                guildId,
-                error.message
-            );
-        }
-    }
-
-    if (changed) await saveStore();
-}
 
 function setupVerification(client) {
     loadStore().then(() => {
@@ -643,18 +556,6 @@ function setupVerification(client) {
     client.on("guildMemberAdd", async member => {
         const config = getConfig(member.guild.id);
         await assignUnverified(member, config);
-    });
-
-    client.on("messageCreate", async message => {
-        try {
-            await handleCommand(message);
-        } catch (error) {
-            console.error("[VERIFICATION] Command error:", error);
-            if (message.guild) {
-                await message.reply("An error occurred while processing that verification command.")
-                    .catch(() => {});
-            }
-        }
     });
 
     client.on("interactionCreate", async interaction => {
