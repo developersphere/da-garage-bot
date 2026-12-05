@@ -213,5 +213,6 @@ if (!process.env.DISCORD_TOKEN) {
 
 require("./reaction-roles").registerReactionRoles(client);
 require("./applications").registerApplications(client);
+require("../verification").setupVerification(client);
 
 client.login(process.env.DISCORD_TOKEN);
