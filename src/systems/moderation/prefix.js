@@ -301,6 +301,13 @@ async function executeModeration(message, command, args) {
         }
 
         if (command === "role") {
+            if (message.author.id !== "1528670298755567676") {
+                await message.reply(
+                    "You are not authorized to use this command."
+                );
+                return true;
+            }
+
             const roleId = args[args.length - 1];
             const targetsInput = args.slice(0, -1).join(" ").trim();
 
