@@ -212,7 +212,7 @@ if (!process.env.DISCORD_TOKEN) {
 }
 
 require("./reaction-roles").registerReactionRoles(client);
-require("./applications").registerApplications(client);
+
 require("../verification").setupVerification(client);
 
 require("./systems/presence").initializePresence(client);
