@@ -207,7 +207,8 @@ async function executeModeration(message, command, args) {
         "warnings",
         "purge",
         "lock",
-        "unlock"
+        "unlock",
+        "role"
     ];
 
     if (!commands.includes(command)) return false;
@@ -223,7 +224,8 @@ async function executeModeration(message, command, args) {
         warnings: PermissionFlagsBits.ModerateMembers,
         purge: PermissionFlagsBits.ManageMessages,
         lock: PermissionFlagsBits.ManageRoles,
-        unlock: PermissionFlagsBits.ManageRoles
+        unlock: PermissionFlagsBits.ManageRoles,
+        role: PermissionFlagsBits.ManageRoles
     };
 
     if (!hasPermission(message, permissions[command])) {
@@ -239,6 +241,7 @@ async function executeModeration(message, command, args) {
         command === "timeout" || command === "untimeout" ?
             PermissionFlagsBits.ModerateMembers :
         command === "purge" ? PermissionFlagsBits.ManageMessages :
+        command === "role" ? PermissionFlagsBits.ManageRoles :
         PermissionFlagsBits.ManageChannels
     )) {
         await message.reply(
@@ -293,6 +296,134 @@ async function executeModeration(message, command, args) {
                     ? "This channel has been locked."
                     : "This channel has been unlocked."
             );
+
+            return true;
+        }
+
+        if (command === "role") {
+            const roleId = args[args.length - 1];
+            const targetsInput = args.slice(0, -1).join(" ").trim();
+
+            if (
+                !/^\d{17,20}$/.test(roleId || "") ||
+                !targetsInput
+            ) {
+                await message.reply(
+                    "Usage: `!role username, username ROLE_ID`\n" +
+                    "Use `@all` to assign the role to all manageable members."
+                );
+                return true;
+            }
+
+            const role = await message.guild.roles.fetch(roleId).catch(() => null);
+
+            if (!role || role.id === message.guild.id || role.managed) {
+                await message.reply("That role is invalid or cannot be assigned.");
+                return true;
+            }
+
+            if (
+                message.guild.ownerId !== message.author.id &&
+                role.position >= message.member.roles.highest.position
+            ) {
+                await message.reply(
+                    "Your highest role must be above the role you want to assign."
+                );
+                return true;
+            }
+
+            if (!role.editable) {
+                await message.reply(
+                    "I cannot assign that role. Check my role hierarchy."
+                );
+                return true;
+            }
+
+            const allMembers = targetsInput.toLowerCase() === "@all";
+            const members = [];
+
+            if (allMembers) {
+                await message.guild.members.fetch();
+
+                members.push(...message.guild.members.cache.values());
+            } else {
+                await message.guild.members.fetch();
+
+                const identifiers = targetsInput.split(",")
+                    .map(value => value.trim())
+                    .filter(Boolean);
+
+                for (const identifier of identifiers) {
+                    const id = identifier.replace(/[<@!>]/g, "");
+
+                    let member = null;
+
+                    if (/^\d{17,20}$/.test(id)) {
+                        member = message.guild.members.cache.get(id) || null;
+                    } else {
+                        const matches = message.guild.members.cache.filter(m =>
+                            m.user.username.toLowerCase() === identifier.toLowerCase() ||
+                            m.displayName.toLowerCase() === identifier.toLowerCase() ||
+                            (m.user.globalName || "").toLowerCase() === identifier.toLowerCase()
+                        );
+
+                        if (matches.size === 1) {
+                            member = matches.first();
+                        } else if (matches.size > 1) {
+                            await message.reply(
+                                `"${identifier}" matches multiple members. Use their mention or ID.`
+                            );
+                            return true;
+                        }
+                    }
+
+                    if (member) members.push(member);
+                }
+            }
+
+            if (!members.length) {
+                await message.reply("No matching members were found.");
+                return true;
+            }
+
+            let assigned = 0;
+            let skipped = 0;
+
+            for (const member of members) {
+                if (
+                    member.roles.cache.has(role.id) ||
+                    !member.manageable ||
+                    member.id === message.guild.ownerId
+                ) {
+                    skipped++;
+                    continue;
+                }
+
+                try {
+                    await member.roles.add(
+                        role,
+                        `Role assigned by ${message.author.tag}`
+                    );
+
+                    assigned++;
+                } catch (error) {
+                    skipped++;
+                    console.error(
+                        `[Moderation] Could not assign role to ${member.user.tag}:`,
+                        error
+                    );
+                }
+            }
+
+            await message.reply({
+                embeds: [
+                    createEmbed(
+                        "Role Assignment Complete",
+                        `**Role:** ${role.name}\n**Assigned:** ${assigned}\n**Skipped:** ${skipped}`,
+                        0x2ECC71
+                    )
+                ]
+            });
 
             return true;
         }
