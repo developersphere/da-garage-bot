@@ -108,6 +108,10 @@ const commands = [
         .setDescription("Unlock this channel")
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
     new SlashCommandBuilder()
+        .setName("help")
+        .setDescription("Show available commands"),
+
+    new SlashCommandBuilder()
         .setName("say")
         .setDescription("Send a custom message or embed")
         .addStringOption(o => o.setName("text").setDescription("Message content").setMaxLength(2000))
@@ -156,7 +160,11 @@ async function deploy() {
     }
 }
 
-deploy().catch(error => {
-    console.error("Global command deployment failed:", error);
-    process.exitCode = 1;
-});
+module.exports = { deployCommands: deploy };
+
+if (require.main === module) {
+    deploy().catch(error => {
+        console.error("Global command deployment failed:", error);
+        process.exitCode = 1;
+    });
+}

@@ -1,6 +1,8 @@
 const { calculate } = require("./systems/calculator");
 require("dotenv").config();
 
+const { deployCommands } = require("./deploy-commands");
+
 const { executeModeration, executeModerationInteraction } = require("./systems/moderation/prefix");
 const { initializeActivityLogging } = require("./systems/logging/activity");
 const {
@@ -172,6 +174,13 @@ console.log(
 client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isChatInputCommand()) return;
 
+    if (interaction.commandName === "help") {
+        return interaction.reply({
+            embeds: [createHelpEmbed(PREFIX)],
+            ephemeral: true
+        });
+    }
+
     const moderationCommands = [
         "ban", "kick", "timeout", "untimeout",
         "warn", "warnings", "purge", "lock", "unlock"
@@ -339,4 +348,12 @@ require("./reaction-roles").registerReactionRoles(client);
 require("./systems/presence").initializePresence(client);
 require("./systems/status-api").startStatusApi(client);
 
-client.login(process.env.DISCORD_TOKEN);
+deployCommands()
+    .then(() => {
+        console.log("[COMMANDS] Global slash commands registered.");
+        return client.login(process.env.DISCORD_TOKEN);
+    })
+    .catch(error => {
+        console.error("[COMMANDS] Startup registration failed:", error);
+        process.exit(1);
+    });
