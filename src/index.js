@@ -3,6 +3,32 @@ require("dotenv").config();
 
 const { executeModeration, executeModerationInteraction } = require("./systems/moderation/prefix");
 const { initializeActivityLogging } = require("./systems/logging/activity");
+const {
+    registerCommands,
+    createHelpEmbed
+} = require("./systems/commands/registry");
+
+registerCommands([
+    "ban", "kick", "timeout", "untimeout",
+    "warn", "warnings", "purge", "lock", "unlock"
+], "Moderation", "prefix");
+
+registerCommands([
+    "ban", "kick", "timeout", "untimeout",
+    "warn", "warnings", "purge", "lock", "unlock"
+], "Moderation", "slash");
+
+registerCommands([
+    "ping", "calc", "calculator", "help"
+], "Prefix Commands", "prefix");
+
+registerCommands([
+    "ping", "calculator", "help"
+], "Slash Commands", "slash");
+
+registerCommands([
+    "role", "role-delete", "say"
+], "Owner", "prefix");
 
 const {
     Client,
@@ -93,6 +119,12 @@ client.on(Events.MessageCreate, async (message) => {
     const parts = commandText.split(/\s+/);
     const command = parts.shift().toLowerCase();
     const args = parts;
+
+    if (command === "help") {
+        return message.reply({
+            embeds: [createHelpEmbed(PREFIX)]
+        });
+    }
 
     if (await executeModeration(message, command, args)) {
         return;
