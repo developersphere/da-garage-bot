@@ -4,6 +4,7 @@ const {
     REST,
     Routes,
     SlashCommandBuilder,
+    ChannelType,
     PermissionFlagsBits
 } = require("discord.js");
 
@@ -105,7 +106,28 @@ const commands = [
     new SlashCommandBuilder()
         .setName("unlock")
         .setDescription("Unlock this channel")
-        .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles)
+        .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
+    new SlashCommandBuilder()
+        .setName("say")
+        .setDescription("Send a custom message or embed")
+        .addStringOption(o => o.setName("text").setDescription("Message content").setMaxLength(2000))
+        .addChannelOption(o => o.setName("channel").setDescription("Destination channel").addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement))
+        .addBooleanOption(o => o.setName("embed").setDescription("Send as an embed"))
+        .addStringOption(o => o.setName("color").setDescription("Embed hex color, e.g. #FF0000").setMaxLength(7))
+        .addStringOption(o => o.setName("title").setDescription("Embed title").setMaxLength(256))
+        .addStringOption(o => o.setName("description").setDescription("Embed description").setMaxLength(4096))
+        .addStringOption(o => o.setName("footer").setDescription("Embed footer").setMaxLength(2048))
+        .addStringOption(o => o.setName("author").setDescription("Embed author").setMaxLength(256))
+        .addStringOption(o => o.setName("thumbnail").setDescription("Thumbnail URL").setMaxLength(4000))
+        .addStringOption(o => o.setName("image").setDescription("Image URL").setMaxLength(4000))
+        .addStringOption(o => o.setName("url").setDescription("Embed title URL").setMaxLength(4000))
+        .addStringOption(o => o.setName("reply_to").setDescription("Message ID to reply to").setMaxLength(20))
+        .addBooleanOption(o => o.setName("mention").setDescription("Allow user and role mentions"))
+        .addIntegerOption(o => o.setName("delete_after").setDescription("Delete sent message after seconds").setMinValue(1).setMaxValue(86400))
+        .addBooleanOption(o => o.setName("timestamp").setDescription("Add embed timestamp"))
+        .addStringOption(o => o.setName("field_name").setDescription("Optional embed field name").setMaxLength(256))
+        .addStringOption(o => o.setName("field_value").setDescription("Optional embed field value").setMaxLength(1024))
+        .addBooleanOption(o => o.setName("field_inline").setDescription("Display field inline")),
 ].map(command => command.toJSON());
 
 async function deploy() {

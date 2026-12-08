@@ -172,6 +172,96 @@ client.on(Events.InteractionCreate, async (interaction) => {
         return;
     }
 
+    if (interaction.commandName === "say") {
+        const ownerRoleIds = (process.env.OWNER_ROLE_IDS || "").split(",").map(id => id.trim()).filter(Boolean);
+
+        if (!interaction.inGuild() || ownerRoleIds.length === 0) {
+            return interaction.reply({ content: "You are not authorized to use this command.", ephemeral: true });
+        }
+
+        const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+        if (!member || !ownerRoleIds.some(id => member.roles.cache.has(id))) {
+            return interaction.reply({ content: "You are not authorized to use this command.", ephemeral: true });
+        }
+
+        await interaction.deferReply({ ephemeral: true });
+
+        try {
+            const { EmbedBuilder, ChannelType, PermissionFlagsBits } = require("discord.js");
+            const opts = interaction.options;
+            const text = opts.getString("text");
+            const embedEnabled = opts.getBoolean("embed") ?? false;
+            const description = opts.getString("description");
+            const title = opts.getString("title");
+            const footer = opts.getString("footer");
+            const author = opts.getString("author");
+            const thumbnail = opts.getString("thumbnail");
+            const image = opts.getString("image");
+            const url = opts.getString("url");
+            const color = opts.getString("color");
+            const replyId = opts.getString("reply_to");
+            const mention = opts.getBoolean("mention") ?? false;
+            const deleteAfter = opts.getInteger("delete_after");
+            const timestamp = opts.getBoolean("timestamp") ?? false;
+            const fieldName = opts.getString("field_name");
+            const fieldValue = opts.getString("field_value");
+            const fieldInline = opts.getBoolean("field_inline") ?? false;
+            const channel = opts.getChannel("channel") || interaction.channel;
+
+            if (!channel || !channel.isTextBased() || channel.guildId !== interaction.guildId || typeof channel.send !== "function") {
+                return interaction.editReply("Invalid destination channel.");
+            }
+            if (!embedEnabled && !text) return interaction.editReply("Provide text or enable embed.");
+            if (embedEnabled && !text && !description && !title && !fieldName && !author) return interaction.editReply("Your embed has no content.");
+            if (Boolean(fieldName) !== Boolean(fieldValue)) return interaction.editReply("Provide both field_name and field_value.");
+            if (color && !/^#?[0-9a-fA-F]{6}$/.test(color)) return interaction.editReply("Invalid hex color. Example: #FF0000.");
+            if (replyId && !/^\d{17,20}$/.test(replyId)) return interaction.editReply("Invalid reply_to message ID.");
+
+            const botMember = interaction.guild.members.me;
+            const permissions = channel.permissionsFor(botMember);
+            if (!permissions || !permissions.has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages])) {
+                return interaction.editReply("I cannot view or send messages in that channel.");
+            }
+
+            const payload = { allowedMentions: { parse: mention ? ["users", "roles"] : [], repliedUser: mention } };
+
+            if (embedEnabled) {
+                if (!permissions.has(PermissionFlagsBits.EmbedLinks)) return interaction.editReply("I need Embed Links permission in that channel.");
+                const embed = new EmbedBuilder();
+                if (title) embed.setTitle(title);
+                if (description) embed.setDescription(description);
+                else if (text && !title && !fieldName) embed.setDescription(text);
+                if (footer) embed.setFooter({ text: footer });
+                if (author) embed.setAuthor({ name: author });
+                if (thumbnail) embed.setThumbnail(thumbnail);
+                if (image) embed.setImage(image);
+                if (url) embed.setURL(url);
+                if (color) embed.setColor(parseInt(color.replace("#", ""), 16));
+                if (timestamp) embed.setTimestamp();
+                if (fieldName && fieldValue) embed.addFields({ name: fieldName, value: fieldValue, inline: fieldInline });
+                payload.embeds = [embed];
+            }
+
+            if (text && (!embedEnabled || description || title || fieldName)) payload.content = text;
+
+            let sent;
+            if (replyId) {
+                if (!permissions.has(PermissionFlagsBits.ReadMessageHistory)) return interaction.editReply("I need Read Message History permission to reply.");
+                const target = await channel.messages.fetch(replyId).catch(() => null);
+                if (!target) return interaction.editReply("Could not find that message in the destination channel.");
+                sent = await target.reply(payload);
+            } else {
+                sent = await channel.send(payload);
+            }
+
+            if (deleteAfter) setTimeout(() => sent.delete().catch(() => {}), deleteAfter * 1000);
+            return interaction.editReply("Message sent successfully.");
+        } catch (error) {
+            console.error("[/say]", error);
+            return interaction.editReply("Failed to send the message. Check channel permissions, URLs, and embed options.").catch(() => {});
+        }
+    }
+
     if (interaction.commandName === "ping") {
         return interaction.reply({
             content: `Pong! ${client.ws.ping}ms`,

@@ -312,42 +312,53 @@ async function executeModeration(message, command, args) {
                 return true;
             }
 
-            const roleId = args[args.length - 1];
+            const roleIdsInput = args[args.length - 1] || "";
             const targetsInput = args.slice(0, -1).join(" ").trim();
+            const roleIds = [...new Set(
+                roleIdsInput.split(",").map(id => id.trim()).filter(Boolean)
+            )];
 
             if (
-                !/^\d{17,20}$/.test(roleId || "") ||
+                !roleIds.length ||
+                roleIds.some(id => !/^\d{17,20}$/.test(id)) ||
+                (!removing && roleIds.length !== 1) ||
                 !targetsInput
             ) {
                 await message.reply(
-                    `Usage: !${command} username, username ROLE_ID\n` +
-                    `Use @all to ${removing ? "remove" : "assign"} the role for all manageable members.`
+                    `Usage: !${command} username, username ROLE_ID${removing ? ",ROLE_ID_2" : ""}\n` +
+                    `Use @all to ${removing ? "remove" : "assign"} the role${removing ? "s" : ""} for all manageable members.`
                 );
                 return true;
             }
 
-            const role = await message.guild.roles.fetch(roleId).catch(() => null);
+            const roles = [];
 
-            if (!role || role.id === message.guild.id || role.managed) {
-                await message.reply("That role is invalid or cannot be modified.");
-                return true;
-            }
+            for (const roleId of roleIds) {
+                const role = await message.guild.roles.fetch(roleId).catch(() => null);
 
-            if (
-                message.guild.ownerId !== message.author.id &&
-                role.position >= message.member.roles.highest.position
-            ) {
-                await message.reply(
-                    "Your highest role must be above the role you want to assign."
-                );
-                return true;
-            }
+                if (!role || role.id === message.guild.id || role.managed) {
+                    await message.reply(`Role ${roleId} is invalid or cannot be modified.`);
+                    return true;
+                }
 
-            if (!role.editable) {
-                await message.reply(
-                    "I cannot modify that role. Check my role hierarchy."
-                );
-                return true;
+                if (
+                    message.guild.ownerId !== message.author.id &&
+                    role.position >= message.member.roles.highest.position
+                ) {
+                    await message.reply(
+                        `Your highest role must be above "${role.name}".`
+                    );
+                    return true;
+                }
+
+                if (!role.editable) {
+                    await message.reply(
+                        `I cannot modify "${role.name}". Check my role hierarchy.`
+                    );
+                    return true;
+                }
+
+                roles.push(role);
             }
 
             const allMembers = targetsInput.toLowerCase() === "@all";
@@ -401,35 +412,37 @@ async function executeModeration(message, command, args) {
             let skipped = 0;
 
             for (const member of members) {
-                if (
-                    (removing ? !member.roles.cache.has(role.id) : member.roles.cache.has(role.id)) ||
-                    !member.manageable ||
-                    member.id === message.guild.ownerId
-                ) {
-                    skipped++;
-                    continue;
-                }
-
-                try {
-                    if (removing) {
-                        await member.roles.remove(
-                            role,
-                            `Role removed by ${message.author.tag}`
-                        );
-                    } else {
-                        await member.roles.add(
-                            role,
-                            `Role assigned by ${message.author.tag}`
-                        );
+                for (const role of roles) {
+                    if (
+                        (removing ? !member.roles.cache.has(role.id) : member.roles.cache.has(role.id)) ||
+                        !member.manageable ||
+                        member.id === message.guild.ownerId
+                    ) {
+                        skipped++;
+                        continue;
                     }
 
-                    assigned++;
-                } catch (error) {
-                    skipped++;
-                    console.error(
-                        `[Moderation] Could not assign role to ${member.user.tag}:`,
-                        error
-                    );
+                    try {
+                        if (removing) {
+                            await member.roles.remove(
+                                role,
+                                `Role removed by ${message.author.tag}`
+                            );
+                        } else {
+                            await member.roles.add(
+                                role,
+                                `Role assigned by ${message.author.tag}`
+                            );
+                        }
+
+                        assigned++;
+                    } catch (error) {
+                        skipped++;
+                        console.error(
+                            `[Moderation] Could not modify ${role.name} for ${member.user.tag}:`,
+                            error
+                        );
+                    }
                 }
             }
 
@@ -437,7 +450,7 @@ async function executeModeration(message, command, args) {
                 embeds: [
                     createEmbed(
                         removing ? "Role Removal Complete" : "Role Assignment Complete",
-                        `**Role:** ${role.name}\n**${removing ? "Removed" : "Assigned"}:** ${assigned}\n**Skipped:** ${skipped}`,
+                        `**Roles:** ${roles.map(role => role.name).join(", ")}\n**${removing ? "Removed" : "Assigned"}:** ${assigned}\n**Skipped:** ${skipped}`,
                         0x2ECC71
                     )
                 ]
