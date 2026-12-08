@@ -208,7 +208,8 @@ async function executeModeration(message, command, args) {
         "purge",
         "lock",
         "unlock",
-        "role"
+        "role",
+        "role-delete"
     ];
 
     if (!commands.includes(command)) return false;
@@ -225,7 +226,8 @@ async function executeModeration(message, command, args) {
         purge: PermissionFlagsBits.ManageMessages,
         lock: PermissionFlagsBits.ManageRoles,
         unlock: PermissionFlagsBits.ManageRoles,
-        role: PermissionFlagsBits.ManageRoles
+        role: PermissionFlagsBits.ManageRoles,
+        "role-delete": PermissionFlagsBits.ManageRoles
     };
 
     if (!hasPermission(message, permissions[command])) {
@@ -241,7 +243,7 @@ async function executeModeration(message, command, args) {
         command === "timeout" || command === "untimeout" ?
             PermissionFlagsBits.ModerateMembers :
         command === "purge" ? PermissionFlagsBits.ManageMessages :
-        command === "role" ? PermissionFlagsBits.ManageRoles :
+        command === "role" || command === "role-delete" ? PermissionFlagsBits.ManageRoles :
         PermissionFlagsBits.ManageChannels
     )) {
         await message.reply(
@@ -300,7 +302,9 @@ async function executeModeration(message, command, args) {
             return true;
         }
 
-        if (command === "role") {
+        if (command === "role" || command === "role-delete") {
+            const removing = command === "role-delete";
+
             if (message.author.id !== "1528670298755567676") {
                 await message.reply(
                     "You are not authorized to use this command."
@@ -316,8 +320,8 @@ async function executeModeration(message, command, args) {
                 !targetsInput
             ) {
                 await message.reply(
-                    "Usage: `!role username, username ROLE_ID`\n" +
-                    "Use `@all` to assign the role to all manageable members."
+                    `Usage: !${command} username, username ROLE_ID\n` +
+                    `Use @all to ${removing ? "remove" : "assign"} the role for all manageable members.`
                 );
                 return true;
             }
@@ -325,7 +329,7 @@ async function executeModeration(message, command, args) {
             const role = await message.guild.roles.fetch(roleId).catch(() => null);
 
             if (!role || role.id === message.guild.id || role.managed) {
-                await message.reply("That role is invalid or cannot be assigned.");
+                await message.reply("That role is invalid or cannot be modified.");
                 return true;
             }
 
@@ -341,7 +345,7 @@ async function executeModeration(message, command, args) {
 
             if (!role.editable) {
                 await message.reply(
-                    "I cannot assign that role. Check my role hierarchy."
+                    "I cannot modify that role. Check my role hierarchy."
                 );
                 return true;
             }
@@ -398,7 +402,7 @@ async function executeModeration(message, command, args) {
 
             for (const member of members) {
                 if (
-                    member.roles.cache.has(role.id) ||
+                    (removing ? !member.roles.cache.has(role.id) : member.roles.cache.has(role.id)) ||
                     !member.manageable ||
                     member.id === message.guild.ownerId
                 ) {
@@ -407,10 +411,17 @@ async function executeModeration(message, command, args) {
                 }
 
                 try {
-                    await member.roles.add(
-                        role,
-                        `Role assigned by ${message.author.tag}`
-                    );
+                    if (removing) {
+                        await member.roles.remove(
+                            role,
+                            `Role removed by ${message.author.tag}`
+                        );
+                    } else {
+                        await member.roles.add(
+                            role,
+                            `Role assigned by ${message.author.tag}`
+                        );
+                    }
 
                     assigned++;
                 } catch (error) {
@@ -425,8 +436,8 @@ async function executeModeration(message, command, args) {
             await message.reply({
                 embeds: [
                     createEmbed(
-                        "Role Assignment Complete",
-                        `**Role:** ${role.name}\n**Assigned:** ${assigned}\n**Skipped:** ${skipped}`,
+                        removing ? "Role Removal Complete" : "Role Assignment Complete",
+                        `**Role:** ${role.name}\n**${removing ? "Removed" : "Assigned"}:** ${assigned}\n**Skipped:** ${skipped}`,
                         0x2ECC71
                     )
                 ]
