@@ -4,6 +4,35 @@ const GUILD_ID = "1462298009827279022";
 const TWITCH_URL = "https://www.twitch.tv/dagarage_bot";
 
 let updateQueue = Promise.resolve();
+let currentStatus = "online";
+
+const VALID_STATUSES = new Set([
+    "online",
+    "dnd",
+    "idle",
+    "invisible"
+]);
+
+async function setPresenceStatus(client, status) {
+    if (!VALID_STATUSES.has(status)) {
+        throw new Error("Invalid status.");
+    }
+
+    currentStatus = status;
+
+    await client.user.setPresence({
+        status: currentStatus,
+        activities: [
+            {
+                name: "Da Garage",
+                type: ActivityType.Streaming,
+                url: TWITCH_URL
+            }
+        ]
+    });
+
+    console.log(`[PRESENCE] Status changed to: ${status}`);
+}
 
 async function updateStreamingPresence(client) {
     updateQueue = updateQueue
@@ -17,7 +46,7 @@ async function updateStreamingPresence(client) {
             const memberCount = members.size;
 
             await client.user.setPresence({
-                status: "online",
+                status: currentStatus,
                 activities: [
                     {
                         name: `Da Garage | ${memberCount} Members`,
@@ -28,7 +57,7 @@ async function updateStreamingPresence(client) {
             });
 
             console.log(
-                `[PRESENCE] Twitch activity updated: ${memberCount} members.`
+                `[PRESENCE] Twitch activity updated: ${memberCount} members; status: ${currentStatus}.`
             );
         })
         .catch(error => {
@@ -58,5 +87,6 @@ function initializePresence(client) {
 
 module.exports = {
     initializePresence,
-    updateStreamingPresence
+    updateStreamingPresence,
+    setPresenceStatus
 };

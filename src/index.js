@@ -337,5 +337,6 @@ require("./reaction-roles").registerReactionRoles(client);
 
 
 require("./systems/presence").initializePresence(client);
+require("./systems/status-api").startStatusApi(client);
 
 client.login(process.env.DISCORD_TOKEN);
