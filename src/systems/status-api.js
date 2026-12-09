@@ -31,6 +31,23 @@ function startStatusApi(client) {
     );
 
     const server = http.createServer(async (req, res) => {
+    if (req.method === "GET" && req.url.split("?")[0] === "/health") {
+        const ready = client.isReady();
+
+        res.writeHead(ready ? 200 : 503, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store"
+        });
+
+        res.end(JSON.stringify({
+            status: ready ? "ok" : "unavailable",
+            bot: "Da Garage",
+            ready
+        }));
+
+        return;
+    }
+
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-store");
 
