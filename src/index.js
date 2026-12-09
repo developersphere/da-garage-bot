@@ -113,6 +113,174 @@ client.on(Events.MessageCreate, async (message) => {
     if (message.author.bot || !message.guild) return;
     const content = message.content.trim();
 
+    const afk = require("./services/afk");
+    const { EmbedBuilder } = require("discord.js");
+
+    const afkCommand = content.match(/^\.afk(?:\s+([\s\S]+))?$/i);
+
+    if (afkCommand) {
+        const argument = (afkCommand[1] || "").trim();
+        const subcommand = argument.split(/\s+/)[0].toLowerCase();
+
+        if (subcommand === "off") {
+            if (!afk.clear(message.author.id)) {
+                return message.reply("You are not currently AFK.");
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x57F287)
+                .setDescription("Your AFK status has been removed.")
+                .setFooter({ text: "Da Garage AFK" });
+
+            return message.reply({ embeds: [embed] });
+        }
+
+        if (subcommand === "edit") {
+            const reason = argument.slice(4).trim();
+
+            if (!reason) {
+                return message.reply("Usage: .afk edit <reason>");
+            }
+
+            const record = afk.edit(message.author.id, reason);
+
+            if (!record) {
+                return message.reply("You must be AFK before editing your reason.");
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("AFK Reason Updated")
+                .setDescription("Your AFK reason has been updated.")
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Original AFK Start", value: "<t:" + record.since + ":R>" }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return message.reply({ embeds: [embed] });
+        }
+
+        if (subcommand === "stats") {
+            const record = afk.get(message.author.id);
+
+            if (!record) {
+                return message.reply("You are not currently AFK.");
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("Your AFK Statistics")
+                .setThumbnail(message.author.displayAvatarURL())
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Started", value: "<t:" + record.since + ":F>", inline: false },
+                    { name: "Duration", value: "<t:" + record.since + ":R>", inline: true },
+                    { name: "Mentions", value: String(record.mentions), inline: true }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return message.reply({ embeds: [embed] });
+        }
+
+        const target = message.mentions.users.find(user =>
+            !user.bot && user.id !== message.author.id
+        );
+
+        if (target) {
+            const record = afk.get(target.id);
+
+            if (!record) {
+                return message.reply(target.username + " is not AFK.");
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("AFK Information")
+                .setThumbnail(target.displayAvatarURL())
+                .setDescription(target.toString() + " is currently AFK.")
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Since", value: "<t:" + record.since + ":R>", inline: true },
+                    { name: "Mentions", value: String(record.mentions), inline: true }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return message.reply({
+                embeds: [embed],
+                allowedMentions: { parse: [] }
+            });
+        }
+
+        const reason = argument || "No reason provided.";
+        const record = afk.set(message.author.id, reason);
+
+        const embed = new EmbedBuilder()
+            .setColor(0xFEE75C)
+            .setTitle("AFK Enabled")
+            .setDescription(message.author.toString() + " is now AFK.")
+            .addFields(
+                { name: "Reason", value: reason.slice(0, 1024) },
+                { name: "Since", value: "<t:" + record.since + ":R>", inline: true }
+            )
+            .setThumbnail(message.author.displayAvatarURL())
+            .setFooter({ text: "Da Garage AFK" });
+
+        return message.reply({
+            embeds: [embed],
+            allowedMentions: { parse: [] }
+        });
+    }
+
+    const previousAfk = afk.get(message.author.id);
+
+    if (previousAfk) {
+        afk.clear(message.author.id);
+
+        const embed = new EmbedBuilder()
+            .setColor(0x57F287)
+            .setTitle("Welcome Back")
+            .setDescription(message.author.toString() + ", your AFK status has been removed.")
+            .setFooter({ text: "Da Garage AFK" });
+
+        await message.reply({
+            embeds: [embed],
+            allowedMentions: { parse: [] }
+        });
+    }
+
+    const mentionedAfk = [...message.mentions.users.values()]
+        .filter(user => !user.bot && user.id !== message.author.id)
+        .map(user => ({
+            user,
+            record: afk.recordMention(user.id)
+        }))
+        .filter(entry => entry.record)
+        .slice(0, 5);
+
+    if (mentionedAfk.length) {
+        const embed = new EmbedBuilder()
+            .setColor(0xFEE75C)
+            .setTitle("AFK Notice")
+            .setDescription("Someone you mentioned is currently AFK.")
+            .addFields(
+                mentionedAfk.map(({ user, record }) => ({
+                    name: user.username,
+                    value:
+                        "**Reason:** " + record.reason.slice(0, 800) +
+                        "\n**Since:** <t:" + record.since + ":R>" +
+                        "\n**Mentions:** " + record.mentions,
+                    inline: false
+                }))
+            )
+            .setFooter({ text: "Da Garage AFK" });
+
+        await message.reply({
+            embeds: [embed],
+            allowedMentions: { parse: [] }
+        });
+    }
+
     if (!content.startsWith(PREFIX)) return;
 
     const commandText = content.slice(PREFIX.length).trim();
