@@ -112,32 +112,38 @@ client.on(Events.MessageCreate, async (message) => {
     });
     if (message.author.bot || !message.guild) return;
     const content = message.content.trim();
-
-    // PREFIX CHANGE NOTICE
-    const isPrefixCommand =
-        content.startsWith(PREFIX) ||
-        /^\.afk(?:\s|$)/i.test(content);
-
-    if (isPrefixCommand) {
-        const reminderDate = new Date();
-        reminderDate.setUTCMonth(reminderDate.getUTCMonth() + 8);
-
-        const reminderTimestamp = Math.floor(
-            reminderDate.getTime() / 1000
-        );
-
-        await message.reply({
-            content:
-                "-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n" +
-                "-# Reminder: <t:" + reminderTimestamp + ":R>",
-            allowedMentions: { parse: [] }
-        });
-    }
-
     const afk = require("./services/afk");
     const { EmbedBuilder } = require("discord.js");
 
     const afkCommand = content.match(/^\.afk(?:\s+([\s\S]+))?$/i);
+
+    const replyWithAfkNotice = (payload) => {
+        const notice =
+            "-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n" +
+            "-# Reminder: <t:1815091200:R>";
+
+        if (typeof payload === "string") {
+            return message.reply(payload + "\n" + notice);
+        }
+
+        const options = { ...payload };
+        const embeds = [...(options.embeds || [])];
+
+        if (embeds.length) {
+            const embed = require("discord.js").EmbedBuilder.from(embeds[0]);
+            const description = embed.data.description || "";
+            embed.setDescription(
+                (description ? description + "\n\n" : "") + notice
+            );
+            embeds[0] = embed;
+            options.embeds = embeds;
+        } else {
+            options.content = [options.content, notice]
+                .filter(Boolean).join("\n");
+        }
+
+        return message.reply(options);
+    };
 
     if (afkCommand) {
         const argument = (afkCommand[1] || "").trim();
@@ -145,7 +151,7 @@ client.on(Events.MessageCreate, async (message) => {
 
         if (subcommand === "off") {
             if (!afk.clear(message.author.id)) {
-                return message.reply("You are not currently AFK.");
+                return replyWithAfkNotice("You are not currently AFK.");
             }
 
             const embed = new EmbedBuilder()
@@ -153,20 +159,20 @@ client.on(Events.MessageCreate, async (message) => {
                 .setDescription("Your AFK status has been removed.")
                 .setFooter({ text: "Da Garage AFK" });
 
-            return message.reply({ embeds: [embed] });
+            return replyWithAfkNotice({ embeds: [embed] });
         }
 
         if (subcommand === "edit") {
             const reason = argument.slice(4).trim();
 
             if (!reason) {
-                return message.reply("Usage: .afk edit <reason>");
+                return replyWithAfkNotice("Usage: .afk edit <reason>");
             }
 
             const record = afk.edit(message.author.id, reason);
 
             if (!record) {
-                return message.reply("You must be AFK before editing your reason.");
+                return replyWithAfkNotice("You must be AFK before editing your reason.");
             }
 
             const embed = new EmbedBuilder()
@@ -179,14 +185,14 @@ client.on(Events.MessageCreate, async (message) => {
                 )
                 .setFooter({ text: "Da Garage AFK" });
 
-            return message.reply({ embeds: [embed] });
+            return replyWithAfkNotice({ embeds: [embed] });
         }
 
         if (subcommand === "stats") {
             const record = afk.get(message.author.id);
 
             if (!record) {
-                return message.reply("You are not currently AFK.");
+                return replyWithAfkNotice("You are not currently AFK.");
             }
 
             const embed = new EmbedBuilder()
@@ -201,7 +207,7 @@ client.on(Events.MessageCreate, async (message) => {
                 )
                 .setFooter({ text: "Da Garage AFK" });
 
-            return message.reply({ embeds: [embed] });
+            return replyWithAfkNotice({ embeds: [embed] });
         }
 
         const target = message.mentions.users.find(user =>
@@ -212,7 +218,7 @@ client.on(Events.MessageCreate, async (message) => {
             const record = afk.get(target.id);
 
             if (!record) {
-                return message.reply(target.username + " is not AFK.");
+                return replyWithAfkNotice(target.username + " is not AFK.");
             }
 
             const embed = new EmbedBuilder()
@@ -227,7 +233,7 @@ client.on(Events.MessageCreate, async (message) => {
                 )
                 .setFooter({ text: "Da Garage AFK" });
 
-            return message.reply({
+            return replyWithAfkNotice({
                 embeds: [embed],
                 allowedMentions: { parse: [] }
             });
@@ -247,7 +253,7 @@ client.on(Events.MessageCreate, async (message) => {
             .setThumbnail(message.author.displayAvatarURL())
             .setFooter({ text: "Da Garage AFK" });
 
-        return message.reply({
+        return replyWithAfkNotice({
             embeds: [embed],
             allowedMentions: { parse: [] }
         });
