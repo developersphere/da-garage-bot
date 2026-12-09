@@ -2,6 +2,8 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const { setPresenceStatus } = require("./presence");
 
+const STATUS_API_SERVER = Symbol.for("da-garage.status-api.server");
+
 const VALID_STATUSES = new Set([
     "online",
     "dnd",
@@ -10,6 +12,11 @@ const VALID_STATUSES = new Set([
 ]);
 
 function startStatusApi(client) {
+    if (client[STATUS_API_SERVER]) {
+        console.warn("[STATUS API] Already started for this client. Skipping duplicate startup.");
+        return;
+    }
+
     const secret = process.env.GARAGE_STATUS_SECRET;
 
     if (!secret || secret.length < 32) {
@@ -92,12 +99,23 @@ function startStatusApi(client) {
         });
     });
 
+    client[STATUS_API_SERVER] = server;
+
     server.listen(port, "0.0.0.0", () => {
         console.log(`[STATUS API] Listening on port ${port}`);
     });
 
     server.on("error", error => {
+        if (client[STATUS_API_SERVER] === server) {
+            delete client[STATUS_API_SERVER];
+        }
         console.error("[STATUS API] Server error:", error);
+    });
+
+    server.on("close", () => {
+        if (client[STATUS_API_SERVER] === server) {
+            delete client[STATUS_API_SERVER];
+        }
     });
 }
 
