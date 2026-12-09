@@ -12,6 +12,37 @@ const WARNING_FILE = path.join(
     "warnings.json"
 );
 
+const PREFIX_NOTICE =
+    "-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n" +
+    "-# Reminder: <t:1815091200:R>";
+
+async function replyWithNotice(message, payload) {
+    if (typeof payload === "string") {
+        return message.reply(payload + "\n" + PREFIX_NOTICE);
+    }
+
+    const options = { ...payload };
+    const embeds = [...(options.embeds || [])];
+
+    if (embeds.length) {
+        const first = EmbedBuilder.from(embeds[0]);
+        const description = first.data.description || "";
+
+        first.setDescription(
+            (description ? description + "\n\n" : "") + PREFIX_NOTICE
+        );
+
+        embeds[0] = first;
+        options.embeds = embeds;
+    } else {
+        options.content = [options.content, PREFIX_NOTICE]
+            .filter(Boolean)
+            .join("\n");
+    }
+
+    return message.reply(options);
+}
+
 function loadWarnings() {
     try {
         if (!fs.existsSync(WARNING_FILE)) {
@@ -231,7 +262,7 @@ async function executeModeration(message, command, args) {
     };
 
     if (!hasPermission(message, permissions[command])) {
-        await message.reply(
+        await replyWithNotice(message, 
             "You do not have permission to use this command."
         );
         return true;
@@ -246,7 +277,7 @@ async function executeModeration(message, command, args) {
         command === "role" || command === "role-delete" ? PermissionFlagsBits.ManageRoles :
         PermissionFlagsBits.ManageChannels
     )) {
-        await message.reply(
+        await replyWithNotice(message, 
             "I am missing the required Discord permission."
         );
         return true;
@@ -261,7 +292,7 @@ async function executeModeration(message, command, args) {
                 amount < 1 ||
                 amount > 100
             ) {
-                await message.reply(
+                await replyWithNotice(message, 
                     "Usage: `!purge <1-100>`"
                 );
                 return true;
@@ -293,7 +324,7 @@ async function executeModeration(message, command, args) {
                 }
             );
 
-            await message.reply(
+            await replyWithNotice(message, 
                 command === "lock"
                     ? "This channel has been locked."
                     : "This channel has been unlocked."
@@ -306,7 +337,7 @@ async function executeModeration(message, command, args) {
             const removing = command === "role-delete";
 
             if (message.author.id !== "1528670298755567676") {
-                await message.reply(
+                await replyWithNotice(message, 
                     "You are not authorized to use this command."
                 );
                 return true;
@@ -324,7 +355,7 @@ async function executeModeration(message, command, args) {
                 (!removing && roleIds.length !== 1) ||
                 !targetsInput
             ) {
-                await message.reply(
+                await replyWithNotice(message, 
                     `Usage: !${command} username, username ROLE_ID${removing ? ",ROLE_ID_2" : ""}\n` +
                     `Use @all to ${removing ? "remove" : "assign"} the role${removing ? "s" : ""} for all manageable members.`
                 );
@@ -337,7 +368,7 @@ async function executeModeration(message, command, args) {
                 const role = await message.guild.roles.fetch(roleId).catch(() => null);
 
                 if (!role || role.id === message.guild.id || role.managed) {
-                    await message.reply(`Role ${roleId} is invalid or cannot be modified.`);
+                    await replyWithNotice(message, `Role ${roleId} is invalid or cannot be modified.`);
                     return true;
                 }
 
@@ -345,14 +376,14 @@ async function executeModeration(message, command, args) {
                     message.guild.ownerId !== message.author.id &&
                     role.position >= message.member.roles.highest.position
                 ) {
-                    await message.reply(
+                    await replyWithNotice(message, 
                         `Your highest role must be above "${role.name}".`
                     );
                     return true;
                 }
 
                 if (!role.editable) {
-                    await message.reply(
+                    await replyWithNotice(message, 
                         `I cannot modify "${role.name}". Check my role hierarchy.`
                     );
                     return true;
@@ -392,7 +423,7 @@ async function executeModeration(message, command, args) {
                         if (matches.size === 1) {
                             member = matches.first();
                         } else if (matches.size > 1) {
-                            await message.reply(
+                            await replyWithNotice(message, 
                                 `"${identifier}" matches multiple members. Use their mention or ID.`
                             );
                             return true;
@@ -404,7 +435,7 @@ async function executeModeration(message, command, args) {
             }
 
             if (!members.length) {
-                await message.reply("No matching members were found.");
+                await replyWithNotice(message, "No matching members were found.");
                 return true;
             }
 
@@ -446,7 +477,7 @@ async function executeModeration(message, command, args) {
                 }
             }
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         removing ? "Role Removal Complete" : "Role Assignment Complete",
@@ -463,19 +494,19 @@ async function executeModeration(message, command, args) {
             const target = await getTarget(message, args[0]);
 
             if (!target) {
-                await message.reply("Usage: `!ban @user [reason]`");
+                await replyWithNotice(message, "Usage: `!ban @user [reason]`");
                 return true;
             }
 
             const hierarchyError = canModerate(message, target);
 
             if (hierarchyError) {
-                await message.reply(hierarchyError);
+                await replyWithNotice(message, hierarchyError);
                 return true;
             }
 
             if (!target.bannable) {
-                await message.reply("I cannot ban this member.");
+                await replyWithNotice(message, "I cannot ban this member.");
                 return true;
             }
 
@@ -485,7 +516,7 @@ async function executeModeration(message, command, args) {
                 reason: `${reason} | Moderator: ${message.author.tag}`
             });
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         "Member Banned",
@@ -502,19 +533,19 @@ async function executeModeration(message, command, args) {
             const target = await getTarget(message, args[0]);
 
             if (!target) {
-                await message.reply("Usage: `!kick @user [reason]`");
+                await replyWithNotice(message, "Usage: `!kick @user [reason]`");
                 return true;
             }
 
             const hierarchyError = canModerate(message, target);
 
             if (hierarchyError) {
-                await message.reply(hierarchyError);
+                await replyWithNotice(message, hierarchyError);
                 return true;
             }
 
             if (!target.kickable) {
-                await message.reply("I cannot kick this member.");
+                await replyWithNotice(message, "I cannot kick this member.");
                 return true;
             }
 
@@ -524,7 +555,7 @@ async function executeModeration(message, command, args) {
                 `${reason} | Moderator: ${message.author.tag}`
             );
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         "Member Kicked",
@@ -542,7 +573,7 @@ async function executeModeration(message, command, args) {
             const duration = parseDuration(args[1]);
 
             if (!target || !duration) {
-                await message.reply(
+                await replyWithNotice(message, 
                     "Usage: `!timeout @user <duration> [reason]`\nExample: `!timeout @user 10m Spam`"
                 );
                 return true;
@@ -551,12 +582,12 @@ async function executeModeration(message, command, args) {
             const hierarchyError = canModerate(message, target);
 
             if (hierarchyError) {
-                await message.reply(hierarchyError);
+                await replyWithNotice(message, hierarchyError);
                 return true;
             }
 
             if (!target.moderatable) {
-                await message.reply("I cannot timeout this member.");
+                await replyWithNotice(message, "I cannot timeout this member.");
                 return true;
             }
 
@@ -567,7 +598,7 @@ async function executeModeration(message, command, args) {
                 `${reason} | Moderator: ${message.author.tag}`
             );
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         "Member Timed Out",
@@ -584,19 +615,19 @@ async function executeModeration(message, command, args) {
             const target = await getTarget(message, args[0]);
 
             if (!target) {
-                await message.reply("Usage: `!untimeout @user`");
+                await replyWithNotice(message, "Usage: `!untimeout @user`");
                 return true;
             }
 
             const hierarchyError = canModerate(message, target);
 
             if (hierarchyError) {
-                await message.reply(hierarchyError);
+                await replyWithNotice(message, hierarchyError);
                 return true;
             }
 
             if (!target.moderatable) {
-                await message.reply("I cannot modify this member's timeout.");
+                await replyWithNotice(message, "I cannot modify this member's timeout.");
                 return true;
             }
 
@@ -605,7 +636,7 @@ async function executeModeration(message, command, args) {
                 `Timeout removed by ${message.author.tag}`
             );
 
-            await message.reply(
+            await replyWithNotice(message, 
                 `Timeout removed for **${target.user.tag}**.`
             );
 
@@ -616,21 +647,21 @@ async function executeModeration(message, command, args) {
             const target = await getTarget(message, args[0]);
 
             if (!target) {
-                await message.reply("Usage: `!warn @user [reason]`");
+                await replyWithNotice(message, "Usage: `!warn @user [reason]`");
                 return true;
             }
 
             const hierarchyError = canModerate(message, target);
 
             if (hierarchyError) {
-                await message.reply(hierarchyError);
+                await replyWithNotice(message, hierarchyError);
                 return true;
             }
 
             const warnings = loadWarnings();
 
             if (!warnings) {
-                await message.reply("Warning database could not be loaded.");
+                await replyWithNotice(message, "Warning database could not be loaded.");
                 return true;
             }
 
@@ -647,7 +678,7 @@ async function executeModeration(message, command, args) {
 
             saveWarnings(warnings);
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         "Member Warned",
@@ -664,14 +695,14 @@ async function executeModeration(message, command, args) {
             const target = await getTarget(message, args[0]);
 
             if (!target) {
-                await message.reply("Usage: `!warnings @user`");
+                await replyWithNotice(message, "Usage: `!warnings @user`");
                 return true;
             }
 
             const warnings = loadWarnings();
 
             if (!warnings) {
-                await message.reply("Warning database could not be loaded.");
+                await replyWithNotice(message, "Warning database could not be loaded.");
                 return true;
             }
 
@@ -679,7 +710,7 @@ async function executeModeration(message, command, args) {
                 warnings[`${message.guild.id}:${target.id}`] || [];
 
             if (!records.length) {
-                await message.reply(
+                await replyWithNotice(message, 
                     `**${target.user.tag}** has no warnings.`
                 );
                 return true;
@@ -694,7 +725,7 @@ async function executeModeration(message, command, args) {
                 })
                 .join("\n\n");
 
-            await message.reply({
+            await replyWithNotice(message, {
                 embeds: [
                     createEmbed(
                         `Warnings: ${target.user.tag}`,
@@ -710,7 +741,7 @@ async function executeModeration(message, command, args) {
     } catch (error) {
         console.error(`[Moderation] ${command}:`, error);
 
-        await message.reply(
+        await replyWithNotice(message, 
             "The moderation command failed. Check my permissions and role hierarchy."
         ).catch(() => {});
     }

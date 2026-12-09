@@ -334,7 +334,7 @@ client.on(Events.MessageCreate, async (message) => {
         });
 
         return message.reply(
-            `Pong! ${client.ws.ping}ms`
+            `Pong! ${client.ws.ping}ms\n-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n-# Reminder: <t:1815091200:R>`
         );
     }
 
