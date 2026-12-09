@@ -25,8 +25,12 @@ registerCommands([
 ], "Prefix Commands", "prefix");
 
 registerCommands([
-    "ping", "calculator", "help"
+    "ping", "calculator", "help", "afk"
 ], "Slash Commands", "slash");
+
+registerCommands([
+    "afk set", "afk edit", "afk stats", "afk off", "afk check"
+], "Subcommands", "slash");
 
 registerCommands([
     "role", "role-delete", "say"
@@ -324,6 +328,7 @@ client.on(Events.MessageCreate, async (message) => {
 
     if (command === "help") {
         return message.reply({
+            content: "-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n-# Reminder: <t:1815091200:R>",
             embeds: [createHelpEmbed(PREFIX)]
         });
     }
