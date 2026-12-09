@@ -113,6 +113,27 @@ client.on(Events.MessageCreate, async (message) => {
     if (message.author.bot || !message.guild) return;
     const content = message.content.trim();
 
+    // PREFIX CHANGE NOTICE
+    const isPrefixCommand =
+        content.startsWith(PREFIX) ||
+        /^\.afk(?:\s|$)/i.test(content);
+
+    if (isPrefixCommand) {
+        const reminderDate = new Date();
+        reminderDate.setUTCMonth(reminderDate.getUTCMonth() + 8);
+
+        const reminderTimestamp = Math.floor(
+            reminderDate.getTime() / 1000
+        );
+
+        await message.reply({
+            content:
+                "-# ⚠️ Prefix commands may be affected by future Discord platform changes. Please use slash commands where available.\n" +
+                "-# Reminder: <t:" + reminderTimestamp + ":R>",
+            allowedMentions: { parse: [] }
+        });
+    }
+
     const afk = require("./services/afk");
     const { EmbedBuilder } = require("discord.js");
 
