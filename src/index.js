@@ -381,6 +381,130 @@ client.on(Events.InteractionCreate, async (interaction) => {
         });
     }
 
+    if (interaction.commandName === "afk") {
+        const afk = require("./services/afk");
+        const { EmbedBuilder } = require("discord.js");
+        const subcommand = interaction.options.getSubcommand();
+        const user = interaction.user;
+
+        if (subcommand === "set") {
+            const reason = interaction.options.getString("reason") || "No reason provided.";
+            const record = afk.set(user.id, reason);
+
+            const embed = new EmbedBuilder()
+                .setColor(0xFEE75C)
+                .setTitle("AFK Enabled")
+                .setDescription("Your AFK status is now enabled.")
+                .addFields(
+                    { name: "Reason", value: reason.slice(0, 1024) },
+                    { name: "Since", value: "<t:" + record.since + ":R>", inline: true }
+                )
+                .setThumbnail(user.displayAvatarURL())
+                .setFooter({ text: "Da Garage AFK" });
+
+            return interaction.reply({
+                embeds: [embed],
+                ephemeral: true,
+                allowedMentions: { parse: [] }
+            });
+        }
+
+        if (subcommand === "edit") {
+            const reason = interaction.options.getString("reason");
+            const record = afk.edit(user.id, reason);
+
+            if (!record) {
+                return interaction.reply({
+                    content: "You must be AFK before editing your reason.",
+                    ephemeral: true
+                });
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("AFK Reason Updated")
+                .setDescription("Your AFK reason has been updated.")
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Original AFK Start", value: "<t:" + record.since + ":R>" }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return interaction.reply({ embeds: [embed], ephemeral: true });
+        }
+
+        if (subcommand === "stats") {
+            const record = afk.get(user.id);
+
+            if (!record) {
+                return interaction.reply({
+                    content: "You are not currently AFK.",
+                    ephemeral: true
+                });
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("Your AFK Statistics")
+                .setThumbnail(user.displayAvatarURL())
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Started", value: "<t:" + record.since + ":F>" },
+                    { name: "Duration", value: "<t:" + record.since + ":R>", inline: true },
+                    { name: "Mentions", value: String(record.mentions), inline: true }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return interaction.reply({ embeds: [embed], ephemeral: true });
+        }
+
+        if (subcommand === "off") {
+            if (!afk.clear(user.id)) {
+                return interaction.reply({
+                    content: "You are not currently AFK.",
+                    ephemeral: true
+                });
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x57F287)
+                .setDescription("Your AFK status has been removed.")
+                .setFooter({ text: "Da Garage AFK" });
+
+            return interaction.reply({ embeds: [embed], ephemeral: true });
+        }
+
+        if (subcommand === "check") {
+            const target = interaction.options.getUser("user");
+            const record = afk.get(target.id);
+
+            if (!record) {
+                return interaction.reply({
+                    content: target.username + " is not AFK.",
+                    ephemeral: true
+                });
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865F2)
+                .setTitle("AFK Information")
+                .setThumbnail(target.displayAvatarURL())
+                .setDescription(target.username + " is currently AFK.")
+                .addFields(
+                    { name: "Reason", value: record.reason.slice(0, 1024) },
+                    { name: "Since", value: "<t:" + record.since + ":R>", inline: true },
+                    { name: "Mentions", value: String(record.mentions), inline: true }
+                )
+                .setFooter({ text: "Da Garage AFK" });
+
+            return interaction.reply({
+                embeds: [embed],
+                ephemeral: true,
+                allowedMentions: { parse: [] }
+            });
+        }
+    }
+
     const moderationCommands = [
         "ban", "kick", "timeout", "untimeout",
         "warn", "warnings", "purge", "lock", "unlock"

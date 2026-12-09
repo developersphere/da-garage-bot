@@ -108,6 +108,46 @@ const commands = [
         .setDescription("Unlock this channel")
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageRoles),
     new SlashCommandBuilder()
+        .setName("afk")
+        .setDescription("Manage your AFK status")
+        .addSubcommand(subcommand =>
+            subcommand.setName("set")
+                .setDescription("Enable your AFK status")
+                .addStringOption(option =>
+                    option.setName("reason")
+                        .setDescription("Why you are AFK")
+                        .setMaxLength(1000)
+                )
+        )
+        .addSubcommand(subcommand =>
+            subcommand.setName("edit")
+                .setDescription("Edit your AFK reason")
+                .addStringOption(option =>
+                    option.setName("reason")
+                        .setDescription("Your new AFK reason")
+                        .setRequired(true)
+                        .setMaxLength(1000)
+                )
+        )
+        .addSubcommand(subcommand =>
+            subcommand.setName("stats")
+                .setDescription("View your AFK statistics")
+        )
+        .addSubcommand(subcommand =>
+            subcommand.setName("off")
+                .setDescription("Remove your AFK status")
+        )
+        .addSubcommand(subcommand =>
+            subcommand.setName("check")
+                .setDescription("Check another user's AFK status")
+                .addUserOption(option =>
+                    option.setName("user")
+                        .setDescription("User to check")
+                        .setRequired(true)
+                )
+        ),
+
+    new SlashCommandBuilder()
         .setName("help")
         .setDescription("Show available commands"),
 
