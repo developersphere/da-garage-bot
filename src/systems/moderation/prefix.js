@@ -229,6 +229,13 @@ async function logModeration(message, command, args) {
 }
 
 async function executeModeration(message, command, args) {
+
+   console.log("[MODERATION TRACE]", {
+       messageId: message.id,
+       command,
+       timestamp: new Date().toISOString()
+   });
+
     const commands = [
         "ban",
         "kick",
