@@ -105,6 +105,11 @@ client.on(Events.GuildMemberAdd, async (member) => {
 });
 
 client.on(Events.MessageCreate, async (message) => {
+    console.log("[EVENT TRACE]", {
+        pid: process.pid,
+        listeners: client.listenerCount(Events.MessageCreate),
+        messageId: message.id
+    });
     console.log("[DEBUG MESSAGE]", {
         id: message.id,
         content: message.content,
