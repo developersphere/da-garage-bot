@@ -2,17 +2,12 @@ import discord
 from discord.ext import commands
 from discord.app_commands import CommandTree
 
-from config import PREFIX, QUICK_NOTICE
+from config import PREFIX
 from bot.loader import load_extensions
 
 
 class DaGarageTree(CommandTree):
-    async def interaction_check(self, interaction):
-        await interaction.response.send_message(
-            QUICK_NOTICE,
-            ephemeral=True
-        )
-        return True
+    pass
 
 
 class DaGarage(commands.Bot):
@@ -33,12 +28,6 @@ class DaGarage(commands.Bot):
 
         self._startup_complete = False
         self._ready_logged = False
-
-    async def invoke(self, ctx):
-        if ctx.command is not None:
-            await ctx.send(QUICK_NOTICE)
-
-        await super().invoke(ctx)
 
     async def setup_hook(self):
         if self._startup_complete:
