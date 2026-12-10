@@ -51,11 +51,13 @@ class Updates(commands.Cog):
                 )
             )
         else:
-            for entry in reversed(entries[-18:]):
+            numbered_entries = list(enumerate(entries, start=1))[-18:]
+
+            for update_id, entry in reversed(numbered_entries):
                 view.add_item(
                     discord.ui.Container(
                         discord.ui.TextDisplay(
-                            f"**{entry['title']}**\n"
+                            f"**#{update_id} — {entry['title']}**\n"
                             f"-# {entry['date']}\n\n"
                             f"{entry['description']}"
                         ),
