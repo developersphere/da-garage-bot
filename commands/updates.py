@@ -38,8 +38,7 @@ class Updates(commands.Cog):
 
         header = discord.ui.Container(
             discord.ui.TextDisplay(
-                "# DA GARAGE\n"
-                "## ANNOUNCEMENTS & UPDATES\n"
+                "# Da Garage — Announcements & Updates\n"
                 "Latest announcements, notices and development updates."
             )
         )
@@ -66,11 +65,11 @@ class Updates(commands.Cog):
 
         view.add_item(
             discord.ui.Container(
-                discord.ui.TextDisplay("-# Da Garage • Official Updates")
+                discord.ui.TextDisplay("-# Da Garage — Official Updates")
             )
         )
 
-        await interaction.response.send_message(view=view)
+        await interaction.response.send_message(view=view, ephemeral=True)
 
 
 async def setup(bot):
