@@ -1,6 +1,7 @@
 import os
 
 import discord
+from systems.log_settings import get_log_channel_id
 from discord.ext import commands
 
 
@@ -31,7 +32,7 @@ class ActivityLogging(commands.Cog):
             color=discord.Color.green(),
             timestamp=discord.utils.utcnow()
         )
-        await self.send_log(member.guild, USER_LOG_CHANNEL_ID, embed)
+        await self.send_log(member.guild, get_log_channel_id(member.guild.id, "members"), embed)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member):
@@ -41,7 +42,7 @@ class ActivityLogging(commands.Cog):
             color=discord.Color.orange(),
             timestamp=discord.utils.utcnow()
         )
-        await self.send_log(member.guild, USER_LOG_CHANNEL_ID, embed)
+        await self.send_log(member.guild, get_log_channel_id(member.guild.id, "members"), embed)
 
     @commands.Cog.listener()
     async def on_message_delete(self, message):
@@ -58,7 +59,7 @@ class ActivityLogging(commands.Cog):
             color=discord.Color.orange(),
             timestamp=discord.utils.utcnow()
         )
-        await self.send_log(message.guild, SERVER_LOG_CHANNEL_ID, embed)
+        await self.send_log(message.guild, get_log_channel_id(message.guild.id, "server"), embed)
 
     @commands.Cog.listener()
     async def on_message_edit(self, before, after):
@@ -78,7 +79,7 @@ class ActivityLogging(commands.Cog):
             color=discord.Color.gold(),
             timestamp=discord.utils.utcnow()
         )
-        await self.send_log(before.guild, SERVER_LOG_CHANNEL_ID, embed)
+        await self.send_log(before.guild, get_log_channel_id(before.guild.id, "server"), embed)
 
 
 async def setup(bot):

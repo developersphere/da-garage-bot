@@ -44,6 +44,15 @@ def initialize_database():
             )
         """)
 
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS log_settings (
+                guild_id INTEGER NOT NULL,
+                log_type TEXT NOT NULL,
+                channel_id INTEGER NOT NULL,
+                PRIMARY KEY (guild_id, log_type)
+            )
+        """)
+
         db.commit()
         print("[DATABASE] Initialized successfully.")
 

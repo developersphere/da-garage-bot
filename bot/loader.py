@@ -3,6 +3,7 @@ EXTENSIONS = [
     "commands.general",
         "commands.updates",
     "commands.moderation",
+    "commands.setlogs",
     "systems.logging",
     "systems.reaction_roles",
     "systems.presence",

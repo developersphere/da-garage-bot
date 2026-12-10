@@ -7,7 +7,7 @@ from datetime import timedelta
 import discord
 from discord.ext import commands
 
-from config import AUDIT_LOG_CHANNEL_ID
+from systems.log_settings import get_log_channel_id
 
 
 DATABASE = "data/da-garage.sqlite"
@@ -60,7 +60,7 @@ class Moderation(commands.Cog):
         get_db().close()
 
     async def audit(self, guild, action, moderator, target, reason):
-        channel = guild.get_channel(AUDIT_LOG_CHANNEL_ID)
+        channel = guild.get_channel(get_log_channel_id(guild.id, "moderation"))
 
         if not channel:
             return
@@ -101,7 +101,7 @@ class Moderation(commands.Cog):
         return True
 
     @commands.hybrid_command(name="ban", description="Ban a server member.")
-    @commands.has_permissions(ban_members=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(ban_members=True)
     async def ban(self, ctx, member: discord.Member, *, reason="No reason provided"):
         if not await self.check_target(ctx, member):
@@ -116,7 +116,7 @@ class Moderation(commands.Cog):
         await ctx.send(f"🔨 Banned **{member}**. Reason: {reason}")
 
     @commands.hybrid_command(name="kick", description="Kick a server member.")
-    @commands.has_permissions(kick_members=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(kick_members=True)
     async def kick(self, ctx, member: discord.Member, *, reason="No reason provided"):
         if not await self.check_target(ctx, member):
@@ -131,7 +131,7 @@ class Moderation(commands.Cog):
         await ctx.send(f"👢 Kicked **{member}**. Reason: {reason}")
 
     @commands.hybrid_command(name="timeout", description="Timeout a server member.")
-    @commands.has_permissions(moderate_members=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(moderate_members=True)
     async def timeout(
         self,
@@ -155,7 +155,7 @@ class Moderation(commands.Cog):
         await ctx.send(f"⏱️ Timed out **{member}** for `{duration}`.")
 
     @commands.hybrid_command(name="untimeout", description="Remove a member's timeout.")
-    @commands.has_permissions(moderate_members=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(moderate_members=True)
     async def untimeout(self, ctx, member: discord.Member, *, reason="No reason provided"):
         if not await self.check_target(ctx, member):
@@ -167,7 +167,7 @@ class Moderation(commands.Cog):
         await ctx.send(f"Timeout removed for **{member}**.")
 
     @commands.hybrid_command(name="warn", description="Warn a server member.")
-    @commands.has_permissions(moderate_members=True)
+    @commands.has_guild_permissions(administrator=True)
     async def warn(self, ctx, member: discord.Member, *, reason="No reason provided"):
         if not await self.check_target(ctx, member, require_bot=False):
             return
@@ -197,7 +197,7 @@ class Moderation(commands.Cog):
         await ctx.send(f"⚠️ **{member}** has been warned. Reason: {reason}")
 
     @commands.hybrid_command(name="warnings", description="View a member's warnings.")
-    @commands.has_permissions(moderate_members=True)
+    @commands.has_guild_permissions(administrator=True)
     async def warnings(self, ctx, member: discord.Member):
         db = get_db()
 
@@ -237,7 +237,7 @@ class Moderation(commands.Cog):
         await ctx.send(embed=embed)
 
     @commands.hybrid_command(name="purge", description="Delete recent messages.")
-    @commands.has_permissions(manage_messages=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(manage_messages=True)
     async def purge(self, ctx, amount: int):
         if not 1 <= amount <= 100:
@@ -251,7 +251,7 @@ class Moderation(commands.Cog):
         )
 
     @commands.hybrid_command(name="lock", description="Lock the current channel.")
-    @commands.has_permissions(manage_channels=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(manage_channels=True)
     async def lock(self, ctx):
         overwrite = ctx.channel.overwrites_for(ctx.guild.default_role)
@@ -265,7 +265,7 @@ class Moderation(commands.Cog):
         await ctx.send("🔒 This channel has been locked.")
 
     @commands.hybrid_command(name="unlock", description="Unlock the current channel.")
-    @commands.has_permissions(manage_channels=True)
+    @commands.has_guild_permissions(administrator=True)
     @commands.bot_has_permissions(manage_channels=True)
     async def unlock(self, ctx):
         overwrite = ctx.channel.overwrites_for(ctx.guild.default_role)

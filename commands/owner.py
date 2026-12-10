@@ -3,14 +3,7 @@ import re
 import discord
 from discord.ext import commands
 
-from config import OWNER_USER_ID, OWNER_ROLE_IDS, AUDIT_LOG_CHANNEL_ID
-
-
-def is_owner(member):
-    return (
-        member.id == OWNER_USER_ID
-        or any(role.id in OWNER_ROLE_IDS for role in member.roles)
-    )
+from systems.log_settings import get_log_channel_id
 
 
 class Owner(commands.Cog):
@@ -19,9 +12,8 @@ class Owner(commands.Cog):
 
     @commands.command(name="role")
     @commands.guild_only()
+    @commands.has_guild_permissions(administrator=True)
     async def role(self, ctx, targets: str, role: discord.Role):
-        if not is_owner(ctx.author):
-            return await ctx.reply("You are not authorized to use this command.")
 
         if role >= ctx.guild.me.top_role:
             return await ctx.reply("I cannot assign a role equal to or higher than my top role.")
@@ -63,10 +55,10 @@ class Owner(commands.Cog):
             except discord.HTTPException:
                 failed += 1
 
-        log_channel = ctx.guild.get_channel(AUDIT_LOG_CHANNEL_ID)
+        log_channel = ctx.guild.get_channel(get_log_channel_id(ctx.guild.id, "moderation"))
         if log_channel:
             await log_channel.send(
-                f"**Owner role assignment**\n"
+                f"**Administrator role assignment**\n"
                 f"Executor: {ctx.author.mention}\n"
                 f"Role: {role.mention}\n"
                 f"Updated: `{updated}` · Failed: `{failed}`"
