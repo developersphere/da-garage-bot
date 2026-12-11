@@ -1,6 +1,12 @@
+import io
+
 import discord
+import edge_tts
 from discord import app_commands
 from discord.ext import commands
+
+
+TTS_VOICE = "en-US-GuyNeural"
 
 
 class Say(commands.Cog):
@@ -32,6 +38,12 @@ class Say(commands.Cog):
                 ephemeral=True,
             )
 
+        if tts and not message:
+            return await interaction.response.send_message(
+                "TTS requires message text.",
+                ephemeral=True,
+            )
+
         if embed and not message:
             return await interaction.response.send_message(
                 "An embed requires message text.",
@@ -58,6 +70,12 @@ class Say(commands.Cog):
                 ephemeral=True,
             )
 
+        if (embed or attachment or tts) and not permissions.attach_files and tts:
+            return await interaction.response.send_message(
+                "I need the Attach Files permission to send generated audio.",
+                ephemeral=True,
+            )
+
         if embed and not permissions.embed_links:
             return await interaction.response.send_message(
                 "I need the Embed Links permission in that channel.",
@@ -67,12 +85,6 @@ class Say(commands.Cog):
         if attachment and not permissions.attach_files:
             return await interaction.response.send_message(
                 "I need the Attach Files permission in that channel.",
-                ephemeral=True,
-            )
-
-        if tts and not permissions.send_tts_messages:
-            return await interaction.response.send_message(
-                "I need the Send TTS Messages permission in that channel.",
                 ephemeral=True,
             )
 
@@ -106,11 +118,33 @@ class Say(commands.Cog):
                     ephemeral=True,
                 )
 
-        file = None
+        files = []
 
         try:
             if attachment:
-                file = await attachment.to_file()
+                files.append(await attachment.to_file())
+
+            if tts:
+                communicator = edge_tts.Communicate(
+                    message,
+                    TTS_VOICE,
+                )
+
+                audio = bytearray()
+
+                async for chunk in communicator.stream():
+                    if chunk["type"] == "audio":
+                        audio.extend(chunk["data"])
+
+                if not audio:
+                    raise RuntimeError("Edge TTS returned no audio.")
+
+                files.append(
+                    discord.File(
+                        io.BytesIO(audio),
+                        filename="da-garage-tts.mp3",
+                    )
+                )
 
             message_embed = None
 
@@ -121,12 +155,11 @@ class Say(commands.Cog):
                 )
 
             sent = await target.send(
-                content=None if embed else message,
+                content=None if embed else (None if tts else message),
                 embed=message_embed,
-                file=file,
+                files=files or None,
                 reference=reference,
                 mention_author=False,
-                tts=tts,
                 allowed_mentions=discord.AllowedMentions(
                     users=True,
                     roles=False,
@@ -142,12 +175,13 @@ class Say(commands.Cog):
 
         except discord.Forbidden:
             await interaction.followup.send(
-                "I don't have permission to send that message.",
+                "I don't have permission to send that message or attachment.",
                 ephemeral=True,
             )
-        except discord.HTTPException as error:
+        except Exception as error:
+            print(f"[SAY] Error: {error}")
             await interaction.followup.send(
-                f"Discord rejected the message: {error}",
+                "Could not generate or send the message. Check the bot logs.",
                 ephemeral=True,
             )
 
