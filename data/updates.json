@@ -3,5 +3,10 @@
         "date": "10 December 2026",
         "title": "Platform compatibility notice",
         "description": "Prefix commands may be affected by future Discord platform changes. Please use slash commands where available. Reminder: <t:1815091200:R>"
+    },
+    {
+        "date": "11 December 2026",
+        "title": "Added a New Command",
+        "description": "Added /say with advanced options. For any doubt, dm the owner: @tsunemorii."
     }
 ]
