@@ -10,6 +10,7 @@ EXTENSIONS = [
     "systems.autorole",
     "commands.owner",
     "commands.utility",
+    "commands.say",
     "commands.reaction_role_management",
     "systems.afk",
 ]
