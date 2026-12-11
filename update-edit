@@ -1,0 +1,59 @@
+#!/data/data/com.termux/files/usr/bin/bash
+cd "$(dirname "$0")" || exit 1
+
+if [ "$#" -lt 3 ]; then
+    echo 'Usage: ./update-edit ID "TITLE" "DESCRIPTION"'
+    exit 1
+fi
+
+python3 - "$@" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+try:
+    position = int(args[0])
+except ValueError:
+    print("[ERROR] ID must be a number.")
+    raise SystemExit(1)
+
+if position < 1:
+    print("[ERROR] ID must be 1 or greater.")
+    raise SystemExit(1)
+
+title = args[1]
+description = " ".join(args[2:])
+
+path = Path("data/updates.json")
+
+try:
+    updates = json.loads(path.read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError) as error:
+    print(f"[ERROR] Could not load updates: {error}")
+    raise SystemExit(1)
+
+if not isinstance(updates, list):
+    print("[ERROR] Expected updates.json to contain a list.")
+    raise SystemExit(1)
+
+if position > len(updates):
+    print(f"[ERROR] Update #{position} does not exist. Total: {len(updates)}")
+    raise SystemExit(1)
+
+if not isinstance(updates[position - 1], dict):
+    print("[ERROR] Selected update has an invalid format.")
+    raise SystemExit(1)
+
+updates[position - 1]["title"] = title
+updates[position - 1]["description"] = description
+
+path.write_text(
+    json.dumps(updates, indent=4, ensure_ascii=False) + "\n",
+    encoding="utf-8"
+)
+
+print(f"[OK] Updated announcement #{position}.")
+print(f"[TITLE] {title}")
+print(f"[DESCRIPTION] {description}")
+PY
