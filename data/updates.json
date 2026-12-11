@@ -3,15 +3,5 @@
         "date": "10 December 2026",
         "title": "Platform compatibility notice",
         "description": "Prefix commands may be affected by future Discord platform changes. Please use slash commands where available. Reminder: <t:1815091200:R>"
-    },
-    {
-        "date": "10 December 2026",
-        "title": "Python migration",
-        "description": "Da Garage has completed its migration to Python."
-    },
-    {
-        "date": "11 December 2026",
-        "title": "Public Bot",
-        "description": "The bot is now public to everyone! All commands we're prepared, more commands comming soon."
     }
 ]
