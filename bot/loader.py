@@ -2,6 +2,7 @@ EXTENSIONS = [
     "bot.errors",
     "commands.general",
     "commands.welcome",
+"commands.goodbye",
         "commands.updates",
     "commands.moderation",
     "commands.setlogs",
