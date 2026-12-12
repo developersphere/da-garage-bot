@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from pathlib import Path
 from datetime import timezone
 
 import discord
@@ -8,12 +9,12 @@ from discord import app_commands
 from discord.ext import commands
 
 
-DB_PATH = "data/da-garage.sqlite"
+DB_PATH = str(Path(__file__).resolve().parent.parent / "data" / "da-garage.sqlite")
 DEFAULT_MESSAGE = "Hello {user.name.mention}, welcome to {server.name}!"
 
 
 def get_db():
-    os.makedirs("data", exist_ok=True)
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     return sqlite3.connect(DB_PATH)
 
 
