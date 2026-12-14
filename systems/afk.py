@@ -99,6 +99,12 @@ class AFK(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message):
+        if message.author.bot or message.guild is None:
+            return
+
+        ctx = await self.bot.get_context(message)
+        if ctx.valid:
+            return
         if message.guild is None or message.author.bot:
             return
 
