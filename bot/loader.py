@@ -12,7 +12,6 @@ EXTENSIONS = [
     "systems.autorole",
     "commands.owner",
     "commands.utility",
-    "systems.chat_revive",
     "commands.say",
     "commands.reaction_role_management",
     "systems.afk",
