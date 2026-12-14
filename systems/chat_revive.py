@@ -1,6 +1,7 @@
 import os
 import re
 import time
+from datetime import timedelta
 import sqlite3
 from pathlib import Path
 
@@ -119,14 +120,19 @@ class ChatRevive(commands.Cog):
     @tasks.loop(seconds=60)
     async def scheduler(self):
         try:
-            next_run = self.get_next_run()
-
-            if next_run is None or time.time() < next_run:
-                return
-
             channel = self.bot.get_channel(CHANNEL_ID)
             if channel is None:
                 channel = await self.bot.fetch_channel(CHANNEL_ID)
+
+            cutoff = discord.utils.utcnow() - timedelta(seconds=INTERVAL)
+
+            async for message in channel.history(after=cutoff):
+                if any(role.id == ROLE_ID for role in message.role_mentions):
+                    print(
+                        f"[CHAT REVIVE] Skipped: role was already mentioned "
+                        f"in this channel by {message.author}."
+                    )
+                    return
 
             question = await self.generate_question()
 
@@ -139,7 +145,6 @@ class ChatRevive(commands.Cog):
                 )
             )
 
-            self.schedule_next()
             print(
                 f"[CHAT REVIVE] Sent successfully. "
                 f"Next post in 24 hours: {question}"
