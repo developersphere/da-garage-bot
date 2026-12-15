@@ -1,10 +1,15 @@
 import os
 import sqlite3
+from datetime import datetime, timezone
 
 import discord
 from discord.ext import commands
 
 DATABASE = "data/da-garage.sqlite"
+
+GREEN = discord.Color.from_rgb(67, 181, 129)
+ORANGE = discord.Color.from_rgb(245, 166, 35)
+RED = discord.Color.from_rgb(237, 66, 69)
 
 
 def get_db():
@@ -21,6 +26,37 @@ def get_db():
     """)
     db.commit()
     return db
+
+
+def parse_since(value):
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def duration_text(since):
+    seconds = max(
+        0,
+        int((discord.utils.utcnow() - since).total_seconds())
+    )
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+
+    if hours:
+        return f"{hours} hour{'s' if hours != 1 else ''} and {minutes} minute{'s' if minutes != 1 else ''} ago"
+    return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+
+
+def afk_embed(title, description, color=ORANGE):
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=color,
+        timestamp=discord.utils.utcnow()
+    )
+    embed.set_footer(text="Da Garage • AFK System")
+    return embed
 
 
 class AFK(commands.Cog):
@@ -45,7 +81,7 @@ class AFK(commands.Cog):
                 """INSERT INTO afk (guild_id, user_id, reason, since)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT(guild_id, user_id)
-                DO UPDATE SET reason = excluded.reason, since = excluded.since""",
+                DO UPDATE SET reason = excluded.reason""",
                 (
                     guild_id,
                     user_id,
@@ -69,33 +105,86 @@ class AFK(commands.Cog):
         finally:
             db.close()
 
-    @commands.hybrid_group(name="afk", invoke_without_command=True,
-                           description="Set your AFK status.")
+    @commands.hybrid_group(
+        name="afk",
+        invoke_without_command=True,
+        description="Set your AFK status."
+    )
     async def afk(self, ctx, *, reason="AFK"):
         if ctx.guild is None:
             return await ctx.send("This command can only be used in a server.")
 
+        existing = self.get_status(ctx.guild.id, ctx.author.id)
         self.set_status(ctx.guild.id, ctx.author.id, reason)
-        await ctx.send(f"💤 **{ctx.author.display_name}** is now AFK: {reason[:500]}")
+
+        embed = afk_embed(
+            "AFK Status Set",
+            f"💤 {ctx.author.mention} is now AFK.\n\n"
+            f"**Reason:** {reason[:500]}\n"
+            f"**AFK since:** <t:{int(datetime.now(timezone.utc).timestamp())}:F>",
+            ORANGE
+        )
+
+        if existing:
+            embed.description = (
+                f"💤 {ctx.author.mention}, your AFK reason has been updated.\n\n"
+                f"**Reason:** {reason[:500]}\n"
+                f"Your original AFK start time has been preserved."
+            )
+
+        await ctx.send(embed=embed)
 
     @afk.command(name="edit", description="Change your AFK reason.")
     async def afk_edit(self, ctx, *, reason: str):
         if ctx.guild is None:
             return await ctx.send("This command can only be used in a server.")
-        if not self.get_status(ctx.guild.id, ctx.author.id):
-            return await ctx.send("You are not currently AFK.")
+
+        status = self.get_status(ctx.guild.id, ctx.author.id)
+        if not status:
+            return await ctx.send(
+                embed=afk_embed("Not AFK", "You are not currently AFK.", RED)
+            )
 
         self.set_status(ctx.guild.id, ctx.author.id, reason)
-        await ctx.send("Your AFK reason has been updated.")
+
+        embed = afk_embed(
+            "AFK Reason Updated",
+            f"{ctx.author.mention}, your AFK reason has been updated.\n\n"
+            f"**New reason:** {reason[:500]}\n"
+            f"**AFK since:** <t:{int(parse_since(status[1]).timestamp())}:F>",
+            GREEN
+        )
+        await ctx.send(embed=embed)
+
+    async def remove_afk(self, ctx):
+        if ctx.guild is None:
+            return await ctx.send("This command can only be used in a server.")
+
+        status = self.get_status(ctx.guild.id, ctx.author.id)
+        if not status:
+            return await ctx.send(
+                embed=afk_embed("Not AFK", "You are not currently AFK.", RED)
+            )
+
+        since = parse_since(status[1])
+        self.clear_status(ctx.guild.id, ctx.author.id)
+
+        embed = afk_embed(
+            "Welcome Back!",
+            f"Welcome back, {ctx.author.mention}. Your AFK status has been removed.\n\n"
+            f"**You have been AFK since:** <t:{int(since.timestamp())}:F>\n"
+            f"**Duration:** {duration_text(since)}",
+            GREEN
+        )
+        await ctx.send(embed=embed)
+
+    @afk.command(name="off", description="Remove your AFK status.")
+    async def afk_off(self, ctx):
+        await self.remove_afk(ctx)
 
     @afk.command(name="remove", description="Remove your AFK status.")
     async def afk_remove(self, ctx):
-        if ctx.guild is None:
-            return await ctx.send("This command can only be used in a server.")
-        if not self.clear_status(ctx.guild.id, ctx.author.id):
-            return await ctx.send("You are not currently AFK.")
-
-        await ctx.send("Welcome back! Your AFK status has been removed.")
+        await self.remove_afk(ctx)
 
     @commands.Cog.listener()
     async def on_message(self, message):
@@ -105,27 +194,45 @@ class AFK(commands.Cog):
         ctx = await self.bot.get_context(message)
         if ctx.valid:
             return
-        if message.guild is None or message.author.bot:
-            return
 
-        if self.clear_status(message.guild.id, message.author.id):
-            await message.channel.send(
-                f"Welcome back, {message.author.mention}. Your AFK status has been removed."
+        status = self.get_status(message.guild.id, message.author.id)
+        if status:
+            since = parse_since(status[1])
+            self.clear_status(message.guild.id, message.author.id)
+
+            embed = afk_embed(
+                "Welcome Back!",
+                f"Welcome back, {message.author.mention}. Your AFK status has been removed.\n\n"
+                f"**You have been AFK since:** <t:{int(since.timestamp())}:F>\n"
+                f"**Duration:** {duration_text(since)}",
+                GREEN
             )
+            await message.channel.send(embed=embed)
 
         notified = set()
+
         for member in message.mentions:
             if member.id in notified or member.id == message.author.id:
                 continue
-            notified.add(member.id)
 
+            notified.add(member.id)
             status = self.get_status(message.guild.id, member.id)
+
             if status:
-                reason, since = status
-                await message.channel.send(
-                    f"💤 **{member.display_name}** is AFK: {reason}"
+                reason, since_value = status
+                since = parse_since(since_value)
+
+                embed = afk_embed(
+                    f"{member.display_name} is AFK",
+                    f"💤 {member.mention} is currently AFK.\n\n"
+                    f"**Reason:** {reason}\n"
+                    f"**AFK since:** <t:{int(since.timestamp())}:F>\n"
+                    f"**Duration:** {duration_text(since)}",
+                    ORANGE
                 )
+                await message.channel.send(embed=embed)
 
 
 async def setup(bot):
     await bot.add_cog(AFK(bot))
+    print("[EXTENSION] Loaded systems.afk")
