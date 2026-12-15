@@ -55,7 +55,6 @@ def afk_embed(title, description, color=ORANGE):
         color=color,
         timestamp=discord.utils.utcnow()
     )
-    embed.set_footer(text="Da Garage • AFK System")
     return embed
 
 
