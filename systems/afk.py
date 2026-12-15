@@ -234,4 +234,3 @@ class AFK(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(AFK(bot))
-    print("[EXTENSION] Loaded systems.afk")
