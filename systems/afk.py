@@ -206,7 +206,7 @@ class AFK(commands.Cog):
                 f"**Duration:** {duration_text(since)}",
                 GREEN
             )
-            await message.channel.send(embed=embed)
+            await message.channel.send(embed=embed, delete_after=7)
 
         notified = set()
 
