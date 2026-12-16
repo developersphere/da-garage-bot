@@ -201,7 +201,7 @@ class AFK(commands.Cog):
             )
             view.add_item(empty)
 
-        await ctx.send(view=view)
+        await ctx.send(view=view, ephemeral=True)
 
     @afk.command(name="edit", description="Change your AFK reason.")
     async def afk_edit(self, ctx, *, reason: str):
