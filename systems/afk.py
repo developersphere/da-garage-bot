@@ -83,6 +83,10 @@ class AFK(commands.Cog):
         self.bot = bot
         get_db().close()
 
+    async def send_afk_response(self, ctx, *args, **kwargs):
+        kwargs.setdefault("delete_after", 5)
+        return await self.send_afk_response(ctx, *args, **kwargs)
+
     def get_status(self, guild_id, user_id):
         db = get_db()
         try:
@@ -131,7 +135,7 @@ class AFK(commands.Cog):
     )
     async def afk(self, ctx, *, reason="AFK"):
         if ctx.guild is None:
-            return await ctx.send("This command can only be used in a server.")
+            return await self.send_afk_response(ctx, "This command can only be used in a server.")
 
         existing = self.get_status(ctx.guild.id, ctx.author.id)
         self.set_status(ctx.guild.id, ctx.author.id, reason)
@@ -151,12 +155,12 @@ class AFK(commands.Cog):
                 f"Your original AFK start time has been preserved."
             )
 
-        await ctx.send(embed=embed)
+        await self.send_afk_response(ctx, embed=embed)
 
     @afk.command(name="history", description="View members currently AFK.")
     async def afk_history(self, ctx):
         if ctx.guild is None:
-            return await ctx.send("This command can only be used in a server.")
+            return await self.send_afk_response(ctx, "This command can only be used in a server.")
 
         db = get_db()
         try:
@@ -201,16 +205,16 @@ class AFK(commands.Cog):
             )
             view.add_item(empty)
 
-        await ctx.send(view=view, ephemeral=True)
+        await self.send_afk_response(ctx, view=view, ephemeral=True)
 
     @afk.command(name="edit", description="Change your AFK reason.")
     async def afk_edit(self, ctx, *, reason: str):
         if ctx.guild is None:
-            return await ctx.send("This command can only be used in a server.")
+            return await self.send_afk_response(ctx, "This command can only be used in a server.")
 
         status = self.get_status(ctx.guild.id, ctx.author.id)
         if not status:
-            return await ctx.send(
+            return await self.send_afk_response(ctx, 
                 embed=afk_embed("Not AFK", "You are not currently AFK.", RED)
             )
 
@@ -223,15 +227,15 @@ class AFK(commands.Cog):
             f"**AFK since:** <t:{int(parse_since(status[1]).timestamp())}:F>",
             GREEN
         )
-        await ctx.send(embed=embed)
+        await self.send_afk_response(ctx, embed=embed)
 
     async def remove_afk(self, ctx):
         if ctx.guild is None:
-            return await ctx.send("This command can only be used in a server.")
+            return await self.send_afk_response(ctx, "This command can only be used in a server.")
 
         status = self.get_status(ctx.guild.id, ctx.author.id)
         if not status:
-            return await ctx.send(
+            return await self.send_afk_response(ctx, 
                 embed=afk_embed("Not AFK", "You are not currently AFK.", RED)
             )
 
@@ -245,7 +249,7 @@ class AFK(commands.Cog):
             f"**Duration:** {duration_text(since)}",
             GREEN
         )
-        await ctx.send(embed=embed)
+        await self.send_afk_response(ctx, embed=embed)
 
     @afk.command(name="off", description="Remove your AFK status.")
     async def afk_off(self, ctx):
@@ -276,7 +280,7 @@ class AFK(commands.Cog):
                 f"**Duration:** {duration_text(since)}",
                 GREEN
             )
-            await message.channel.send(embed=embed, delete_after=7)
+            await message.channel.send(embed=embed, delete_after=5)
 
         notified = set()
 
