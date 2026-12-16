@@ -189,7 +189,6 @@ class AFK(commands.Cog):
                 discord.ui.TextDisplay(
                     f"**<@{user_id}>**\n"
                     f"-# {reason}\n"
-                    f"Used AFK {history_duration_text(since)} ago\n"
                     f"**User has been away since:** <t:{timestamp}:R>"
                 )
             )
