@@ -58,6 +58,26 @@ def afk_embed(title, description, color=ORANGE):
     return embed
 
 
+def history_duration_text(since):
+    seconds = max(0, int((discord.utils.utcnow() - since).total_seconds()))
+
+    units = [
+        ("year", 365 * 24 * 60 * 60),
+        ("day", 24 * 60 * 60),
+        ("hour", 60 * 60),
+        ("min", 60),
+    ]
+
+    parts = []
+
+    for name, length in units:
+        amount, seconds = divmod(seconds, length)
+        if amount:
+            parts.append(f"{amount} {name if amount == 1 else name + 's'}")
+
+    return ", ".join(parts[:2]) if parts else "0 mins"
+
+
 class AFK(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -132,6 +152,63 @@ class AFK(commands.Cog):
             )
 
         await ctx.send(embed=embed)
+
+    @afk.command(name="history", description="View members currently AFK.")
+    async def afk_history(self, ctx):
+        if ctx.guild is None:
+            return await ctx.send("This command can only be used in a server.")
+
+        db = get_db()
+        try:
+            rows = db.execute(
+                """SELECT user_id, reason, since
+                FROM afk
+                WHERE guild_id = ?
+                ORDER BY since ASC""",
+                (ctx.guild.id,)
+            ).fetchall()
+        finally:
+            db.close()
+
+        view = discord.ui.LayoutView(timeout=None)
+
+        header = discord.ui.Container(accent_color=ORANGE)
+
+        header_text = (
+            "# AFK History\\n"
+            f"Currently AFK: **{len(rows)}**"
+        )
+
+        if len(rows) > 19:
+            header_text += f"\\nShowing the 19 longest-running AFK statuses."
+
+        header.add_item(discord.ui.TextDisplay(header_text))
+        view.add_item(header)
+
+        for user_id, reason, since_value in rows[:19]:
+            since = parse_since(since_value)
+            timestamp = int(since.timestamp())
+            duration = history_duration_text(since)
+
+            panel = discord.ui.Container(accent_color=ORANGE)
+            panel.add_item(
+                discord.ui.TextDisplay(
+                    f"**<@{user_id}>**\\n"
+                    f"**Away for:** {duration}\\n"
+                    f"**User has been away since:** "
+                    f"<t:{timestamp}:R> · <t:{timestamp}:F>"
+                )
+            )
+            view.add_item(panel)
+
+        if not rows:
+            empty = discord.ui.Container(accent_color=GREEN)
+            empty.add_item(
+                discord.ui.TextDisplay("No members are currently AFK.")
+            )
+            view.add_item(empty)
+
+        await ctx.send(view=view)
 
     @afk.command(name="edit", description="Change your AFK reason.")
     async def afk_edit(self, ctx, *, reason: str):
