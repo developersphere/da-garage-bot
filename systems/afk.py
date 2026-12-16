@@ -173,30 +173,24 @@ class AFK(commands.Cog):
         view = discord.ui.LayoutView(timeout=None)
 
         header = discord.ui.Container(accent_color=ORANGE)
-
-        header_text = (
-            "# AFK History\\n"
-            f"Currently AFK: **{len(rows)}**"
+        header.add_item(
+            discord.ui.TextDisplay(
+                f"# AFK History\nCurrently AFK: **{len(rows)}**"
+            )
         )
-
-        if len(rows) > 19:
-            header_text += f"\\nShowing the 19 longest-running AFK statuses."
-
-        header.add_item(discord.ui.TextDisplay(header_text))
         view.add_item(header)
 
         for user_id, reason, since_value in rows[:19]:
             since = parse_since(since_value)
             timestamp = int(since.timestamp())
-            duration = history_duration_text(since)
 
             panel = discord.ui.Container(accent_color=ORANGE)
             panel.add_item(
                 discord.ui.TextDisplay(
-                    f"**<@{user_id}>**\\n"
-                    f"**Away for:** {duration}\\n"
-                    f"**User has been away since:** "
-                    f"<t:{timestamp}:R> · <t:{timestamp}:F>"
+                    f"**<@{user_id}>**\n"
+                    f"-# {reason}\n"
+                    f"**Away for:** {history_duration_text(since)}\n"
+                    f"**User has been away since:** <t:{timestamp}:R>"
                 )
             )
             view.add_item(panel)
