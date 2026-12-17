@@ -119,10 +119,33 @@ class AFK(commands.Cog):
     def clear_status(self, guild_id, user_id):
         db = get_db()
         try:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS afk_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    since TEXT NOT NULL,
+                    ended_at TEXT NOT NULL
+                )
+            """)
+
+            db.execute(
+                """
+                INSERT INTO afk_history
+                    (guild_id, user_id, reason, since, ended_at)
+                SELECT guild_id, user_id, reason, since, ?
+                FROM afk
+                WHERE guild_id = ? AND user_id = ?
+                """,
+                (discord.utils.utcnow().isoformat(), guild_id, user_id)
+            )
+
             cursor = db.execute(
                 "DELETE FROM afk WHERE guild_id = ? AND user_id = ?",
                 (guild_id, user_id)
             )
+
             db.commit()
             return cursor.rowcount > 0
         finally:
@@ -157,55 +180,154 @@ class AFK(commands.Cog):
 
         await self.send_afk_response(ctx, embed=embed)
 
-    @afk.command(name="history", description="View members currently AFK.")
+    @afk.command(
+        name="history",
+        description="View previously AFK sessions."
+    )
     async def afk_history(self, ctx):
         if ctx.guild is None:
-            return await self.send_afk_response(ctx, "This command can only be used in a server.")
+            return await self.send_afk_response(
+                ctx,
+                "This command can only be used in a server."
+            )
 
         db = get_db()
         try:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS afk_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    since TEXT NOT NULL,
+                    ended_at TEXT NOT NULL
+                )
+            """)
+
             rows = db.execute(
-                """SELECT user_id, reason, since
-                FROM afk
+                """
+                SELECT user_id, reason, since, ended_at
+                FROM afk_history
                 WHERE guild_id = ?
-                ORDER BY since ASC""",
+                ORDER BY id DESC
+                """,
                 (ctx.guild.id,)
             ).fetchall()
         finally:
             db.close()
 
-        view = discord.ui.LayoutView(timeout=None)
+        class AFKHistoryView(discord.ui.LayoutView):
+            def __init__(self):
+                super().__init__(timeout=300)
+                self.page = 0
+                self.per_page = 10
+                self.render_page()
 
-        header = discord.ui.Container(accent_color=ORANGE)
-        header.add_item(
-            discord.ui.TextDisplay(
-                f"# AFK History\nCurrently AFK: **{len(rows)}**"
-            )
-        )
-        view.add_item(header)
+            def render_page(self):
+                self.clear_items()
 
-        for user_id, reason, since_value in rows[:19]:
-            since = parse_since(since_value)
-            timestamp = int(since.timestamp())
+                total = len(rows)
+                total_pages = max(1, (total + self.per_page - 1) // self.per_page)
 
-            panel = discord.ui.Container(accent_color=ORANGE)
-            panel.add_item(
-                discord.ui.TextDisplay(
-                    f"**<@{user_id}>**\n"
-                    f"-# {reason}\n"
-                    f"**User has been away since:** <t:{timestamp}:R>"
+                header = discord.ui.Container(accent_color=ORANGE)
+                header.add_item(
+                    discord.ui.TextDisplay(
+                        f"# AFK History\n"
+                        f"Completed sessions: **{total}**\n"
+                        f"Page **{self.page + 1}** of **{total_pages}**"
+                    )
                 )
-            )
-            view.add_item(panel)
+                self.add_item(header)
 
-        if not rows:
-            empty = discord.ui.Container(accent_color=GREEN)
-            empty.add_item(
-                discord.ui.TextDisplay("No members are currently AFK.")
-            )
-            view.add_item(empty)
+                page_rows = rows[
+                    self.page * self.per_page:
+                    (self.page + 1) * self.per_page
+                ]
 
-        await self.send_afk_response(ctx, view=view, ephemeral=True)
+                if not page_rows:
+                    empty = discord.ui.Container(accent_color=GREEN)
+                    empty.add_item(
+                        discord.ui.TextDisplay(
+                            "No completed AFK sessions have been recorded yet."
+                        )
+                    )
+                    self.add_item(empty)
+                else:
+                    # Split entries into two panels to keep each
+                    # TextDisplay comfortably below Discord's limit.
+                    for offset in range(0, len(page_rows), 5):
+                        entries = page_rows[offset:offset + 5]
+                        lines = []
+
+                        for user_id, reason, since_value, ended_at in entries:
+                            timestamp = int(parse_since(since_value).timestamp())
+                            lines.append(
+                                f"**<@{user_id}>**\n"
+                                f"-# {reason or 'AFK'}\n"
+                                f"**AFK started:** <t:{timestamp}:R>"
+                            )
+
+                        panel = discord.ui.Container(accent_color=ORANGE)
+                        panel.add_item(
+                            discord.ui.TextDisplay("\n\n".join(lines))
+                        )
+                        self.add_item(panel)
+
+                if total_pages > 1:
+                    row = discord.ui.ActionRow()
+
+                    previous = discord.ui.Button(
+                        label="Previous",
+                        style=discord.ButtonStyle.secondary,
+                        disabled=self.page == 0
+                    )
+                    next_button = discord.ui.Button(
+                        label="Next",
+                        style=discord.ButtonStyle.secondary,
+                        disabled=self.page >= total_pages - 1
+                    )
+
+                    previous.callback = self.previous_page
+                    next_button.callback = self.next_page
+
+                    row.add_item(previous)
+                    row.add_item(next_button)
+                    self.add_item(row)
+
+            async def change_page(self, interaction, direction):
+                if interaction.user.id != ctx.author.id:
+                    return await interaction.response.send_message(
+                        "Only the person who opened this history can navigate it.",
+                        ephemeral=True
+                    )
+
+                total_pages = max(
+                    1,
+                    (len(rows) + self.per_page - 1) // self.per_page
+                )
+
+                self.page = max(
+                    0,
+                    min(self.page + direction, total_pages - 1)
+                )
+
+                self.render_page()
+                await interaction.response.edit_message(view=self)
+
+            async def previous_page(self, interaction):
+                await self.change_page(interaction, -1)
+
+            async def next_page(self, interaction):
+                await self.change_page(interaction, 1)
+
+        view = AFKHistoryView()
+
+        # Slash invocation: ephemeral.
+        # Prefix invocation: Discord requires a normal channel message.
+        await ctx.send(
+            view=view,
+            ephemeral=ctx.interaction is not None
+        )
 
     @afk.command(name="edit", description="Change your AFK reason.")
     async def afk_edit(self, ctx, *, reason: str):
