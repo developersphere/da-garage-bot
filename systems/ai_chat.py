@@ -89,8 +89,40 @@ class AIChat(commands.Cog):
         ]
 
     async def cog_load(self):
+        await asyncio.to_thread(self._initialize_settings_sync)
         if enabled("memory"):
             await self.initialize_memory()
+
+    def _initialize_settings_sync(self):
+        self.memory_db.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.memory_db) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS ai_settings (
+                    guild_id INTEGER PRIMARY KEY,
+                    home_channel_id INTEGER NOT NULL,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.commit()
+
+    def _save_home_channel_sync(self, guild_id, channel_id):
+        with sqlite3.connect(self.memory_db) as db:
+            db.execute("""
+                INSERT INTO ai_settings (guild_id, home_channel_id)
+                VALUES (?, ?)
+                ON CONFLICT(guild_id) DO UPDATE SET
+                    home_channel_id = excluded.home_channel_id,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (guild_id, channel_id))
+            db.commit()
+
+    def _load_home_channel_sync(self, guild_id):
+        with sqlite3.connect(self.memory_db) as db:
+            row = db.execute(
+                "SELECT home_channel_id FROM ai_settings WHERE guild_id = ?",
+                (guild_id,),
+            ).fetchone()
+        return row[0] if row else None
 
     def _initialize_memory_sync(self):
         self.memory_db.parent.mkdir(parents=True, exist_ok=True)
@@ -735,36 +767,105 @@ class AIChat(commands.Cog):
             "Even my backup plans need a backup plan."
         )
 
+    @ai.command(name="setup", description="Set the additional AI home channel.")
+    @discord.app_commands.guild_only()
+    @discord.app_commands.default_permissions(administrator=True)
+    async def setup_ai(self, interaction: discord.Interaction, channel: discord.TextChannel):
+        if interaction.guild_id != 1462298009827279022:
+            await interaction.response.send_message(
+                "This command is only available in Da Garage.",
+                ephemeral=True,
+            )
+            return
+
+        if not interaction.user.guild_permissions.administrator:
+            await interaction.response.send_message(
+                "You need Administrator permissions to configure AI.",
+                ephemeral=True,
+            )
+            return
+
+        if channel.id in (1472984049151770796, 1463005915337724119):
+            await interaction.response.send_message(
+                "That channel is already permanently enabled. Choose another channel.",
+                ephemeral=True,
+            )
+            return
+
+        await asyncio.to_thread(
+            self._save_home_channel_sync,
+            interaction.guild_id,
+            channel.id,
+        )
+        await interaction.response.send_message(
+            f"AI home channel configured: {channel.mention}.",
+            ephemeral=True,
+        )
+
+    @commands.Cog.listener()
     @commands.Cog.listener()
     async def on_message(self, message):
         if message.author.bot or message.webhook_id:
             return
 
-        is_dm = isinstance(message.channel, discord.DMChannel)
-        is_mentioned = self.bot.user in message.mentions
+        if message.guild is None or message.guild.id != 1462298009827279022:
+            return
+
+        fixed_channels = {
+            1472984049151770796,
+            1463005915337724119,
+        }
+
+        home_channel_id = await asyncio.to_thread(
+            self._load_home_channel_sync,
+            message.guild.id,
+        )
+
+        is_home = message.channel.id == home_channel_id
+        is_fixed = message.channel.id in fixed_channels
+
+        is_mentioned = (
+            self.bot.user is not None
+            and self.bot.user in message.mentions
+        )
 
         referenced_message = None
         if message.reference and message.reference.message_id:
             referenced_message = message.reference.resolved
-
             if referenced_message is None:
                 try:
                     referenced_message = await message.channel.fetch_message(
                         message.reference.message_id
                     )
-                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                except (
+                    discord.NotFound,
+                    discord.Forbidden,
+                    discord.HTTPException,
+                ):
                     referenced_message = None
 
         is_reply_to_bot = (
             referenced_message is not None
+            and self.bot.user is not None
             and referenced_message.author.id == self.bot.user.id
         )
 
-        if not (is_dm or is_mentioned or is_reply_to_bot):
+        if not is_home and not is_fixed:
+            if is_mentioned or is_reply_to_bot:
+                await message.reply(
+                    "`AI` Can only be used in "
+                    "<#1472984049151770796> or "
+                    "<#1463005915337724119> "
+                    "or the configured AI home channel.",
+                    mention_author=False,
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+            return
+
+        if not is_home and not (is_mentioned or is_reply_to_bot):
             return
 
         prompt = message.content or ""
-
         if self.bot.user:
             prompt = prompt.replace(
                 f"<@{self.bot.user.id}>", ""
@@ -781,7 +882,6 @@ class AIChat(commands.Cog):
 
         if not prompt and reply_context:
             prompt = "Respond to the message I replied to."
-
         if not prompt:
             prompt = "Hey."
 
@@ -799,6 +899,7 @@ class AIChat(commands.Cog):
             mention_author=False,
             allowed_mentions=discord.AllowedMentions.none(),
         )
+
 
 
 async def setup(bot):
