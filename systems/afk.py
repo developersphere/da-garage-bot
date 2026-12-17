@@ -85,7 +85,7 @@ class AFK(commands.Cog):
 
     async def send_afk_response(self, ctx, *args, **kwargs):
         kwargs.setdefault("delete_after", 5)
-        return await self.send_afk_response(ctx, *args, **kwargs)
+        return await ctx.send(*args, **kwargs)
 
     def get_status(self, guild_id, user_id):
         db = get_db()
