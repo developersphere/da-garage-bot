@@ -1,4 +1,5 @@
 EXTENSIONS = [
+    "systems.name_style",
     "bot.errors",
     "commands.general",
     "commands.welcome",
