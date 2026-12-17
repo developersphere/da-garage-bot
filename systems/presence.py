@@ -24,8 +24,13 @@ class PresenceStatus(commands.Cog):
 
         member_count = guild.member_count or 0
 
+        total_members = sum(
+            guild.member_count or 0
+            for guild in self.bot.guilds
+        )
+
         activity = discord.Streaming(
-            name=f"{member_count:,} members",
+            name=f"{total_members:,} total members across all servers.",
             url=TWITCH_URL
         )
 
@@ -34,7 +39,7 @@ class PresenceStatus(commands.Cog):
             activity=activity
         )
 
-        print(f"[PRESENCE] Updated activity: {member_count:,} members.")
+        print(f"[PRESENCE] Updated activity: {total_members:,} total members across all servers.")
 
     @commands.Cog.listener()
     async def on_ready(self):
