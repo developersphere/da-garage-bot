@@ -267,11 +267,31 @@ class AFK(commands.Cog):
                                 parse_since(ended_at).timestamp()
                             )
 
+                            duration_seconds = max(
+                                0, ended_timestamp - started_timestamp
+                            )
+
+                            days, remainder = divmod(duration_seconds, 86400)
+                            hours, remainder = divmod(remainder, 3600)
+                            minutes, seconds = divmod(remainder, 60)
+
+                            duration_parts = []
+                            if days:
+                                duration_parts.append(f"{days}d")
+                            if hours:
+                                duration_parts.append(f"{hours}h")
+                            if minutes:
+                                duration_parts.append(f"{minutes}m")
+                            duration_parts.append(f"{seconds}s")
+
+                            duration = " ".join(duration_parts)
+
                             lines.append(
                                 f"**<@{user_id}>**\n"
                                 f"-# {reason or 'AFK'}\n"
                                 f"**AFK started:** <t:{started_timestamp}:F>\n"
-                                f"**AFK ended:** <t:{ended_timestamp}:F>"
+                                f"**AFK ended:** <t:{ended_timestamp}:F>\n"
+                                f"**Duration:** {duration}"
                             )
 
                         panel = discord.ui.Container(accent_color=ORANGE)
