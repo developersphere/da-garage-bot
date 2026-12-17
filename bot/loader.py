@@ -14,6 +14,7 @@ EXTENSIONS = [
     "commands.utility",
     "commands.reaction_role_management",
     "systems.afk",
+    "systems.ai_chat",
 ]
 
 
