@@ -18,6 +18,7 @@ class NameStyleSync(commands.Cog):
                 16776960,
                 16777215,
                 16776960,
+                16777215,
             ],
         }
 
