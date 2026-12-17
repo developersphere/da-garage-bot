@@ -243,4 +243,3 @@ class AIChat(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(AIChat(bot))
-    print("[EXTENSION] Loaded systems.ai_chat")
