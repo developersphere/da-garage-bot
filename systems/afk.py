@@ -268,7 +268,7 @@ class AFK(commands.Cog):
                             )
 
                             lines.append(
-                                f"**<@{user_id}>**  ·  <t:{started_timestamp}:F>\n"
+                                f"**<@{user_id}>**\n"
                                 f"-# {reason or 'AFK'}\n"
                                 f"**AFK started:** <t:{started_timestamp}:R>\n"
                                 f"**AFK ended:** <t:{ended_timestamp}:R>"
