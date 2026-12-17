@@ -1,4 +1,9 @@
 import os
+import asyncio
+import json
+import re
+import sqlite3
+from pathlib import Path
 import logging
 from collections import defaultdict, deque
 
@@ -70,12 +75,215 @@ class AIChat(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.history = defaultdict(lambda: deque(maxlen=HISTORY_LIMIT))
+        self.memory_db = (
+            Path(__file__).resolve().parents[1]
+            / "data"
+            / "da-garage.sqlite"
+        )
+        self.memory_tasks = set()
 
         self.providers = [
             ("Groq", self.ask_groq),
             ("OpenRouter", self.ask_openrouter),
             ("Local AI", self.ask_local),
         ]
+
+    async def cog_load(self):
+        if enabled("memory"):
+            await self.initialize_memory()
+
+    def _initialize_memory_sync(self):
+        self.memory_db.parent.mkdir(parents=True, exist_ok=True)
+
+        with sqlite3.connect(self.memory_db) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS ai_memories (
+                    user_id INTEGER NOT NULL,
+                    memory TEXT NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, memory)
+                )
+            """)
+            db.commit()
+
+    async def initialize_memory(self):
+        await asyncio.to_thread(self._initialize_memory_sync)
+        log.info("Persistent AI memory initialized.")
+
+    def _load_memories_sync(self, user_id):
+        with sqlite3.connect(self.memory_db) as db:
+            rows = db.execute(
+                """
+                SELECT memory
+                FROM ai_memories
+                WHERE user_id = ?
+                ORDER BY updated_at DESC
+                LIMIT 12
+                """,
+                (user_id,),
+            ).fetchall()
+
+        return [row[0] for row in rows]
+
+    async def get_memories(self, user_id):
+        return await asyncio.to_thread(
+            self._load_memories_sync, user_id
+        )
+
+    def _save_memories_sync(self, user_id, memories):
+        with sqlite3.connect(self.memory_db) as db:
+            for memory in memories:
+                db.execute(
+                    """
+                    INSERT INTO ai_memories (user_id, memory)
+                    VALUES (?, ?)
+                    ON CONFLICT(user_id, memory)
+                    DO UPDATE SET updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (user_id, memory),
+                )
+            db.commit()
+
+    async def save_memories(self, user_id, memories):
+        await asyncio.to_thread(
+            self._save_memories_sync, user_id, memories
+        )
+
+    def _clear_memories_sync(self, user_id):
+        with sqlite3.connect(self.memory_db) as db:
+            db.execute(
+                "DELETE FROM ai_memories WHERE user_id = ?",
+                (user_id,),
+            )
+            db.commit()
+
+    async def clear_memories(self, user_id):
+        await asyncio.to_thread(
+            self._clear_memories_sync, user_id
+        )
+
+    @staticmethod
+    def memory_is_safe(memory):
+        if not isinstance(memory, str):
+            return False
+
+        memory = memory.strip()
+
+        if not memory or len(memory) > 200:
+            return False
+
+        lowered = memory.lower()
+
+        blocked = (
+            "password", "api key", "token", "secret",
+            "email address", "phone number", "home address",
+            "street address", "medical", "diagnosis",
+            "medication", "religion", "ethnicity", "race",
+            "political party", "sexual orientation",
+            "sexual activity", "mental health",
+        )
+
+        if any(term in lowered for term in blocked):
+            return False
+
+        if re.search(r"\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b", memory):
+            return False
+
+        return True
+
+    async def update_memories(self, user_id, prompt):
+        if not enabled("memory"):
+            return
+
+        if len(prompt.strip()) < 8:
+            return
+
+        extraction_messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Extract only useful, stable, non-sensitive facts "
+                    "or preferences explicitly stated by the user in "
+                    "the supplied message. Do not infer identity or "
+                    "sensitive information. Do not save temporary "
+                    "statements, jokes, questions, secrets, credentials, "
+                    "contact details, health information, or personal "
+                    "sensitive attributes. Save at most 3 short memories. "
+                    'Return JSON only: {"memories": ["..."]}. '
+                    'If nothing qualifies, return {"memories": []}.'
+                ),
+            },
+            {
+                "role": "user",
+                "content": prompt[:2000],
+            },
+        ]
+
+        for provider_name, provider_call in self.providers:
+            if not enabled(provider_name.lower().replace(" ", "_")):
+                continue
+
+            try:
+                raw = await provider_call(extraction_messages)
+                raw = self.clean_response(raw)
+
+                start = raw.find("{")
+                end = raw.rfind("}")
+
+                if start < 0 or end <= start:
+                    return
+
+                extracted = json.loads(raw[start:end + 1])
+                candidates = extracted.get("memories", [])
+
+                if not isinstance(candidates, list):
+                    return
+
+                safe_memories = []
+                for item in candidates[:3]:
+                    if self.memory_is_safe(item):
+                        memory = item.strip()
+                        if memory not in safe_memories:
+                            safe_memories.append(memory)
+
+                if safe_memories:
+                    await self.save_memories(user_id, safe_memories)
+                    log.info(
+                        "Updated persistent memory for user %s.",
+                        user_id,
+                    )
+
+                return
+
+            except Exception as error:
+                log.warning(
+                    "Memory extraction using %s failed: %s",
+                    provider_name,
+                    error,
+                )
+
+    def schedule_memory_update(self, user_id, prompt):
+        if not enabled("memory"):
+            return
+
+        task = asyncio.create_task(
+            self.update_memories(user_id, prompt)
+        )
+        self.memory_tasks.add(task)
+        task.add_done_callback(self.memory_tasks.discard)
+
+    def is_forget_request(self, prompt):
+        lowered = prompt.lower()
+        phrases = (
+            "forget everything you know about me",
+            "forget what you know about me",
+            "forget all my memories",
+            "clear my memory",
+            "delete my memories",
+            "forget everything about me",
+        )
+        return any(phrase in lowered for phrase in phrases)
 
     async def request(self, name, url, model, api_key=None, extra_headers=None,
                       messages=None):
@@ -348,8 +556,17 @@ class AIChat(commands.Cog):
 
         return results
 
-    async def generate(self, channel_id, user_name, prompt, context=None):
-        history = self.history[channel_id]
+    async def generate(self, channel_id, user_id, user_name, prompt, context=None):
+        history = self.history[(channel_id, user_id)]
+
+        if enabled("memory") and self.is_forget_request(prompt):
+            await self.clear_memories(user_id)
+            return "I've cleared the memories I had saved about you."
+
+        memories = (
+            await self.get_memories(user_id)
+            if enabled("memory") else []
+        )
         search_results = []
         search_failed = False
 
@@ -379,6 +596,17 @@ class AIChat(commands.Cog):
                 log.warning("Web search unavailable: %s", error)
 
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+        if memories:
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Relevant non-sensitive memories explicitly shared "
+                    "by this Discord user. Use only when relevant. "
+                    "Do not reveal this internal memory list.\n"
+                    + "\n".join(f"- {item}" for item in memories)
+                ),
+            })
         messages.extend(list(history))
 
         if context:
@@ -389,8 +617,8 @@ class AIChat(commands.Cog):
 
         if search_results:
             web_context = "\n\n".join(
-                f"Source: {item['title']}\\n"
-                f"URL: {item['url']}\\n"
+                f"Source: {item['title']}\n"
+                f"URL: {item['url']}\n"
                 f"Information: {item['content']}"
                 for item in search_results
             )
@@ -399,7 +627,7 @@ class AIChat(commands.Cog):
                 "content": (
                     "Use these fresh web search results when relevant. "
                     "Prioritize them for current facts. Do not invent facts "
-                    "or sources. Keep the answer concise.\\n\\n"
+                    "or sources. Keep the answer concise.\n\n"
                     + web_context
                 )
             })
@@ -430,7 +658,7 @@ class AIChat(commands.Cog):
                 elif search_failed:
                     answer = (
                         answer[:1850]
-                        + "\\n\\n_Live search is currently unavailable._"
+                        + "\n\n_Live search is currently unavailable._"
                     )
 
                 history.append({
@@ -443,6 +671,7 @@ class AIChat(commands.Cog):
                 })
 
                 log.info("AI response generated using %s.", provider_name)
+                self.schedule_memory_update(user_id, prompt)
                 return self.clean_response(answer)[:2000]
 
             except Exception as error:
@@ -506,6 +735,7 @@ class AIChat(commands.Cog):
         async with message.channel.typing():
             answer = await self.generate(
                 message.channel.id,
+                message.author.id,
                 message.author.display_name,
                 prompt,
                 reply_context,
