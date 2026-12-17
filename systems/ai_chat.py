@@ -72,6 +72,11 @@ def enabled(name):
 
 
 class AIChat(commands.Cog):
+    ai = discord.app_commands.Group(
+        name="ai",
+        description="Configure the AI system.",
+    )
+
     def __init__(self, bot):
         self.bot = bot
         self.history = defaultdict(lambda: deque(maxlen=HISTORY_LIMIT))
