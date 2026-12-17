@@ -864,6 +864,7 @@ class AIChat(commands.Cog):
                     "or the configured AI home channel.",
                     mention_author=False,
                     allowed_mentions=discord.AllowedMentions.none(),
+                    delete_after=5,
                 )
             return
 
