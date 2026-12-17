@@ -517,7 +517,7 @@ class AIChat(commands.Cog):
                               ("news", "breaking", "latest events"))
                 else "general"
             ),
-            "max_results": 3,
+            "max_results": 5,
             "include_answer": False,
         }
 
@@ -539,17 +539,70 @@ class AIChat(commands.Cog):
                     )
                 data = await response.json()
 
+        import re
+        from urllib.parse import urlsplit, urlunsplit
+
         results = []
-        for item in data.get("results", [])[:3]:
+        seen_urls = set()
+        seen_domains = set()
+        seen_content = []
+
+        def normalize_tokens(value):
+            return set(re.findall(r"[a-z0-9]{3,}", (value or "").lower()))
+
+        for item in data.get("results", []):
             url = item.get("url", "")
+
             if not url.startswith(("https://", "http://")):
                 continue
 
+            parsed = urlsplit(url)
+            domain = (parsed.hostname or "").lower().removeprefix("www.")
+            normalized_url = urlunsplit((
+                parsed.scheme.lower(),
+                parsed.netloc.lower(),
+                parsed.path.rstrip("/"),
+                "",
+                "",
+            ))
+
+            if not domain or normalized_url in seen_urls:
+                continue
+
+            if domain in seen_domains:
+                continue
+
+            title = item.get("title", "Source")[:120]
+            content = item.get("content", "")[:900]
+            current_tokens = normalize_tokens(title + " " + content)
+
+            duplicate = False
+
+            for previous_tokens in seen_content:
+                similarity = (
+                    len(current_tokens & previous_tokens)
+                    / max(1, len(current_tokens | previous_tokens))
+                )
+
+                if similarity >= 0.45:
+                    duplicate = True
+                    break
+
+            if duplicate:
+                continue
+
             results.append({
-                "title": item.get("title", "Source")[:120],
+                "title": title,
                 "url": url,
-                "content": item.get("content", "")[:900],
+                "content": content,
             })
+
+            seen_urls.add(normalized_url)
+            seen_domains.add(domain)
+            seen_content.append(current_tokens)
+
+            if len(results) >= 2:
+                break
 
         if not results:
             raise RuntimeError("Web search returned no usable sources.")
@@ -627,7 +680,7 @@ class AIChat(commands.Cog):
                 "content": (
                     "Use these fresh web search results when relevant. "
                     "Prioritize them for current facts. Do not invent facts "
-                    "or sources. Keep the answer concise.\n\n"
+                    "or sources. Keep the answer concise. Use no more than 2 sources. Sources must provide distinct, useful information. Never include multiple sources that repeat the same facts. Prefer authoritative primary sources. Do not add sources merely to fill a quota.\n\n"
                     + web_context
                 )
             })
