@@ -270,8 +270,8 @@ class AFK(commands.Cog):
                             lines.append(
                                 f"**<@{user_id}>**\n"
                                 f"-# {reason or 'AFK'}\n"
-                                f"**AFK started:** <t:{started_timestamp}:R>\n"
-                                f"**AFK ended:** <t:{ended_timestamp}:R>"
+                                f"**AFK started:** <t:{started_timestamp}:F>\n"
+                                f"**AFK ended:** <t:{ended_timestamp}:F>"
                             )
 
                         panel = discord.ui.Container(accent_color=ORANGE)
