@@ -34,6 +34,32 @@ HISTORY_LIMIT = 16
 PROVIDER_TIMEOUT = aiohttp.ClientTimeout(total=35)
 
 
+def should_search(prompt):
+    text = prompt.lower()
+
+    search_hints = (
+        "search the web", "look it up", "look online", "find online",
+        "latest", "today", "right now", "currently", "current",
+        "real-time", "realtime", "breaking news", "recent news",
+        "this week", "this month", "weather", "live score",
+        "stock price", "exchange rate", "latest version",
+        "current price", "who won", "what happened"
+    )
+
+    question_starts = (
+        "who is ", "who was ", "what is ", "what are ",
+        "what was ", "when did ", "when is ", "where is ",
+        "where can ", "how much is ", "how many ",
+        "which version ", "is it true "
+    )
+
+    return (
+        any(hint in text for hint in search_hints)
+        or text.startswith(question_starts)
+    )
+
+
+
 def enabled(name):
     return os.getenv(f"AI_{name.upper()}_ENABLED", "true").lower() in {
         "1", "true", "yes", "on"
@@ -140,8 +166,71 @@ class AIChat(commands.Cog):
             "Local AI", url, model, key, messages=messages
         )
 
+    async def search_web(self, query):
+        key = os.getenv("TAVILY_API_KEY")
+        if not key:
+            raise RuntimeError("TAVILY_API_KEY is missing.")
+
+        payload = {
+            "api_key": key,
+            "query": query[:500],
+            "search_depth": "basic",
+            "topic": (
+                "news" if any(word in query.lower() for word in
+                              ("news", "breaking", "latest events"))
+                else "general"
+            ),
+            "max_results": 3,
+            "include_answer": False,
+        }
+
+        lowered = query.lower()
+        if any(word in lowered for word in ("today", "right now", "breaking")):
+            payload["time_range"] = "day"
+        elif "this week" in lowered:
+            payload["time_range"] = "week"
+
+        async with aiohttp.ClientSession(timeout=PROVIDER_TIMEOUT) as session:
+            async with session.post(
+                "https://api.tavily.com/search",
+                json=payload
+            ) as response:
+                if response.status >= 400:
+                    detail = await response.text()
+                    raise RuntimeError(
+                        f"Tavily HTTP {response.status}: {detail[:250]}"
+                    )
+                data = await response.json()
+
+        results = []
+        for item in data.get("results", [])[:3]:
+            url = item.get("url", "")
+            if not url.startswith(("https://", "http://")):
+                continue
+
+            results.append({
+                "title": item.get("title", "Source")[:120],
+                "url": url,
+                "content": item.get("content", "")[:900],
+            })
+
+        if not results:
+            raise RuntimeError("Web search returned no usable sources.")
+
+        return results
+
     async def generate(self, channel_id, user_name, prompt, context=None):
         history = self.history[channel_id]
+        search_results = []
+        search_failed = False
+
+        if enabled("web_search") and should_search(prompt):
+            try:
+                search_results = await self.search_web(prompt)
+                log.info("Web search returned %s sources.", len(search_results))
+            except Exception as error:
+                search_failed = True
+                log.warning("Web search unavailable: %s", error)
 
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         messages.extend(list(history))
@@ -149,7 +238,24 @@ class AIChat(commands.Cog):
         if context:
             messages.append({
                 "role": "system",
-                "content": f"Message being replied to:\n{context[:1500]}"
+                "content": f"Message being replied to:\\n{context[:1500]}"
+            })
+
+        if search_results:
+            web_context = "\\n\\n".join(
+                f"Source: {item['title']}\\n"
+                f"URL: {item['url']}\\n"
+                f"Information: {item['content']}"
+                for item in search_results
+            )
+            messages.append({
+                "role": "system",
+                "content": (
+                    "Use these fresh web search results when relevant. "
+                    "Prioritize them for current facts. Do not invent facts "
+                    "or sources. Keep the answer concise.\\n\\n"
+                    + web_context
+                )
             })
 
         messages.append({
@@ -163,6 +269,24 @@ class AIChat(commands.Cog):
 
             try:
                 answer = await provider_call(messages)
+
+                if search_results and enabled("citations"):
+                    source_lines = [
+                        f"• [{item['title']}]({item['url']})"
+                        for item in search_results
+                    ]
+                    answer = (
+                        answer[:1450]
+                        + "\\n\\n**Sources:**\\n"
+                        + "\\n".join(source_lines)
+                    )
+
+                elif search_failed:
+                    answer = (
+                        answer[:1850]
+                        + "\\n\\n_Live search is currently unavailable._"
+                    )
+
                 history.append({
                     "role": "user",
                     "content": prompt[:3000]
@@ -173,7 +297,7 @@ class AIChat(commands.Cog):
                 })
 
                 log.info("AI response generated using %s.", provider_name)
-                return answer
+                return answer[:2000]
 
             except Exception as error:
                 log.warning("%s unavailable: %s", provider_name, error)
