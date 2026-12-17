@@ -1,5 +1,6 @@
-import discord
 import traceback
+
+import discord
 from discord.ext import commands
 from discord import app_commands
 
@@ -8,37 +9,59 @@ class ErrorHandler(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    def create_error_view(self, message):
+        view = discord.ui.LayoutView(timeout=None)
+
+        container = discord.ui.Container(
+            discord.ui.TextDisplay(
+                content=f"## Command Error\n{message}"
+            )
+        )
+
+        view.add_item(container)
+        return view
+
     async def report_prefix(self, ctx, message):
         try:
-            await ctx.send(message)
+            await ctx.send(view=self.create_error_view(message))
         except discord.HTTPException as error:
             print(f"[ERROR HANDLER] Could not send prefix response: {error}")
 
     async def report_interaction(self, interaction, message):
         try:
+            view = self.create_error_view(message)
+
             if interaction.response.is_done():
-                await interaction.followup.send(message, ephemeral=True)
+                await interaction.followup.send(view=view, ephemeral=True)
             else:
                 await interaction.response.send_message(
-                    message,
+                    view=view,
                     ephemeral=True
                 )
         except discord.HTTPException as error:
             print(f"[ERROR HANDLER] Could not send interaction response: {error}")
 
+    def unwrap_error(self, error):
+        while hasattr(error, "original"):
+            original = error.original
+            if original is error:
+                break
+            error = original
+        return error
+
     def get_message(self, error):
-        original = getattr(error, "original", error)
+        original = self.unwrap_error(error)
 
-        if isinstance(original, commands.MissingPermissions):
+        if isinstance(original, (
+            commands.MissingPermissions,
+            app_commands.MissingPermissions
+        )):
             return "You don't have permission to use this command."
 
-        if isinstance(original, commands.BotMissingPermissions):
-            return "I don't have the required permissions."
-
-        if isinstance(original, app_commands.MissingPermissions):
-            return "You don't have permission to use this command."
-
-        if isinstance(original, app_commands.BotMissingPermissions):
+        if isinstance(original, (
+            commands.BotMissingPermissions,
+            app_commands.BotMissingPermissions
+        )):
             return "I don't have the required permissions."
 
         if isinstance(original, commands.MissingRequiredArgument):
@@ -50,10 +73,13 @@ class ErrorHandler(commands.Cog):
         if isinstance(original, commands.NoPrivateMessage):
             return "This command can only be used in a server."
 
-        if isinstance(original, commands.CommandOnCooldown):
-            return f"Try again in {original.retry_after:.1f} seconds."
-
-        if isinstance(original, app_commands.CommandOnCooldown):
+        if isinstance(original, (
+            commands.CommandOnCooldown,
+            app_commands.CommandOnCooldown
+        )):
+            retry_after = getattr(original, "retry_after", None)
+            if retry_after is not None:
+                return f"Please try again in {retry_after:.1f} seconds."
             return "This command is currently on cooldown."
 
         if isinstance(original, discord.Forbidden):
@@ -67,6 +93,10 @@ class ErrorHandler(commands.Cog):
 
         return None
 
+    def log_unexpected_error(self, error, command_type, command):
+        print(f"\n[{command_type} ERROR] {command}")
+        traceback.print_exception(type(error), error, error.__traceback__)
+
     @commands.Cog.listener()
     async def on_command_error(self, ctx, error):
         if isinstance(error, commands.CommandNotFound):
@@ -75,9 +105,12 @@ class ErrorHandler(commands.Cog):
         message = self.get_message(error)
 
         if message is None:
-            print(f"[COMMAND ERROR] {ctx.command}: {error}")
-            traceback.print_exception(type(error), error, error.__traceback__)
-            message = "An unexpected error occurred while running that command."
+            self.log_unexpected_error(
+                self.unwrap_error(error),
+                "PREFIX COMMAND",
+                ctx.command
+            )
+            message = "An unexpected error occurred while running this command."
 
         await self.report_prefix(ctx, message)
 
@@ -86,9 +119,12 @@ class ErrorHandler(commands.Cog):
         message = self.get_message(error)
 
         if message is None:
-            print(f"[SLASH COMMAND ERROR] {error}")
-            traceback.print_exception(type(error), error, error.__traceback__)
-            message = "An unexpected error occurred while running that command."
+            self.log_unexpected_error(
+                self.unwrap_error(error),
+                "SLASH COMMAND",
+                interaction.command
+            )
+            message = "An unexpected error occurred while running this command."
 
         await self.report_interaction(interaction, message)
 
