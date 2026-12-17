@@ -89,7 +89,6 @@ class Goodbye(commands.Cog):
             color=discord.Color.orange()
         )
 
-        embed.set_footer(text="Da Garage • Goodbye System")
 
         await interaction.response.send_message(
             embed=embed,

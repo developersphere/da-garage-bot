@@ -156,7 +156,6 @@ class Welcome(commands.Cog):
             color=discord.Color.green()
         )
 
-        embed.set_footer(text="Da Garage • Welcome System")
 
         await interaction.response.send_message(
             embed=embed,
