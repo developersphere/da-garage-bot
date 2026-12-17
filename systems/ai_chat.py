@@ -166,6 +166,135 @@ class AIChat(commands.Cog):
             "Local AI", url, model, key, messages=messages
         )
 
+    def is_weather_request(self, query):
+        lowered = query.lower()
+        return any(word in lowered for word in (
+            "weather", "forecast", "temperature",
+            "rain chance", "chance of rain", "precipitation",
+        ))
+
+    async def search_weather(self, query):
+        location = None
+        lowered = query.lower()
+
+        for marker in (" in ", " for ", " at "):
+            if marker in lowered:
+                location = query[lowered.rfind(marker) + len(marker):]
+                break
+
+        if not location:
+            raise RuntimeError("Please specify a city for the weather forecast.")
+
+        for word in ("today", "tomorrow", "right now", "currently", "now"):
+            location = location.replace(word, "")
+            location = location.replace(word.title(), "")
+
+        location = location.strip(" .,?!")
+        if not location:
+            raise RuntimeError("No weather location was provided.")
+
+        timeout = aiohttp.ClientTimeout(total=15)
+
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={
+                    "name": location,
+                    "count": 1,
+                    "language": "en",
+                    "format": "json",
+                },
+            ) as response:
+                response.raise_for_status()
+                geo = await response.json()
+
+            places = geo.get("results", [])
+            if not places:
+                raise RuntimeError(f"Could not find location: {location}")
+
+            place = places[0]
+
+            params = {
+                "latitude": place["latitude"],
+                "longitude": place["longitude"],
+                "current": (
+                    "temperature_2m,apparent_temperature,weather_code"
+                ),
+                "daily": (
+                    "temperature_2m_max,temperature_2m_min,"
+                    "precipitation_probability_max"
+                ),
+                "forecast_days": 1,
+                "timezone": "auto",
+            }
+
+            async with session.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params=params,
+            ) as response:
+                response.raise_for_status()
+                data = await response.json()
+                source_url = str(response.url)
+
+        current = data.get("current", {})
+        daily = data.get("daily", {})
+
+        conditions = {
+            0: "Clear sky", 1: "Mainly clear",
+            2: "Partly cloudy", 3: "Overcast",
+            45: "Fog", 48: "Rime fog",
+            51: "Light drizzle", 53: "Moderate drizzle",
+            55: "Dense drizzle", 61: "Slight rain",
+            63: "Moderate rain", 65: "Heavy rain",
+            71: "Slight snow", 73: "Moderate snow",
+            75: "Heavy snow", 80: "Rain showers",
+            81: "Moderate rain showers",
+            82: "Heavy rain showers", 95: "Thunderstorm",
+        }
+
+        condition = conditions.get(
+            current.get("weather_code"),
+            "Conditions unavailable",
+        )
+
+        temperature = current.get("temperature_2m")
+        feels_like = current.get("apparent_temperature")
+        high = (daily.get("temperature_2m_max") or [None])[0]
+        low = (daily.get("temperature_2m_min") or [None])[0]
+        rain = (daily.get("precipitation_probability_max") or [None])[0]
+
+        summary = (
+            f"Weather for {place.get('name', location)}, "
+            f"{place.get('country', '')}: {condition}. "
+            f"Current temperature: {temperature}°C. "
+            f"Feels like: {feels_like}°C. "
+            f"Today's high: {high}°C; low: {low}°C. "
+            f"Maximum precipitation probability: {rain}%."
+        )
+
+        return {"summary": summary, "url": source_url}
+
+    @staticmethod
+    def clean_response(answer):
+        answer = str(answer or "").strip()
+
+        # Convert escaped formatting into real characters.
+        answer = answer.replace("\\\\n", "\n")
+        answer = answer.replace("\\n", "\n")
+        answer = answer.replace("\\\\r", "\r")
+        answer = answer.replace("\\r", "\r")
+        answer = answer.replace("\\\\t", "\t")
+        answer = answer.replace('\\"', '"')
+        answer = answer.replace("\\/", "/")
+
+        # Remove only an outer Markdown code fence.
+        if answer.startswith("```") and answer.rstrip().endswith("```"):
+            lines = answer.splitlines()
+            if len(lines) >= 2:
+                answer = "\n".join(lines[1:-1]).strip()
+
+        return answer
+
     async def search_web(self, query):
         key = os.getenv("TAVILY_API_KEY")
         if not key:
@@ -224,7 +353,24 @@ class AIChat(commands.Cog):
         search_results = []
         search_failed = False
 
-        if enabled("web_search") and should_search(prompt):
+        weather_requested = (
+            enabled("weather") and self.is_weather_request(prompt)
+        )
+
+        if weather_requested:
+            try:
+                weather = await self.search_weather(prompt)
+                search_results = [{
+                    "title": "Open-Meteo weather data",
+                    "url": weather["url"],
+                    "content": weather["summary"],
+                }]
+                log.info("Live weather data retrieved.")
+            except Exception as error:
+                search_failed = True
+                log.warning("Weather lookup unavailable: %s", error)
+
+        elif enabled("web_search") and should_search(prompt):
             try:
                 search_results = await self.search_web(prompt)
                 log.info("Web search returned %s sources.", len(search_results))
@@ -238,11 +384,11 @@ class AIChat(commands.Cog):
         if context:
             messages.append({
                 "role": "system",
-                "content": f"Message being replied to:\\n{context[:1500]}"
+                "content": f"Message being replied to:\n{context[:1500]}"
             })
 
         if search_results:
-            web_context = "\\n\\n".join(
+            web_context = "\n\n".join(
                 f"Source: {item['title']}\\n"
                 f"URL: {item['url']}\\n"
                 f"Information: {item['content']}"
@@ -268,7 +414,7 @@ class AIChat(commands.Cog):
                 continue
 
             try:
-                answer = await provider_call(messages)
+                answer = self.clean_response(await provider_call(messages))
 
                 if search_results and enabled("citations"):
                     source_lines = [
@@ -276,9 +422,9 @@ class AIChat(commands.Cog):
                         for item in search_results
                     ]
                     answer = (
-                        answer[:1450]
-                        + "\\n\\n**Sources:**\\n"
-                        + "\\n".join(source_lines)
+                        answer[:1150]
+                        + "\n\n**Sources:**\n"
+                        + "\n".join(source_lines)
                     )
 
                 elif search_failed:
@@ -297,7 +443,7 @@ class AIChat(commands.Cog):
                 })
 
                 log.info("AI response generated using %s.", provider_name)
-                return answer[:2000]
+                return self.clean_response(answer)[:2000]
 
             except Exception as error:
                 log.warning("%s unavailable: %s", provider_name, error)
