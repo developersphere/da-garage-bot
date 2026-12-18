@@ -1148,6 +1148,7 @@ class AIChat(commands.Cog):
 
         search_results = []
         search_failed = False
+        weather_data = None
 
         weather_requested = (
             enabled("weather") and self.is_weather_request(prompt)
@@ -1155,13 +1156,45 @@ class AIChat(commands.Cog):
 
         if weather_requested:
             try:
-                weather = await self.search_weather(prompt)
+                from systems.global_weather import lookup_weather
+
+                weather_data = await lookup_weather(prompt)
+
+                weather_summary = (
+                    f"Location: {weather_data['city']}, "
+                    f"{weather_data['country']}\\n"
+                    f"Region: {weather_data.get('region') or 'N/A'}\\n"
+                    f"Temperature: {weather_data['temperature']}°C\\n"
+                    f"Feels like: {weather_data['feels_like']}°C\\n"
+                    f"Humidity: {weather_data['humidity']}%\\n"
+                    f"Wind: {weather_data['wind_speed']} km/h\\n"
+                    f"Precipitation: {weather_data['precipitation']} mm\\n"
+                    f"Weather code: {weather_data['weather_code']}\\n"
+                    f"High: {weather_data['high']}°C\\n"
+                    f"Low: {weather_data['low']}°C\\n"
+                    f"Rain probability: "
+                    f"{weather_data['rain_probability']}%\\n"
+                    f"Local time: {weather_data['local_time']}\\n"
+                    f"Timezone: {weather_data['timezone']}\\n"
+                    f"Coordinates: {weather_data['latitude']}, "
+                    f"{weather_data['longitude']}"
+                )
+
                 search_results = [{
-                    "title": "Open-Meteo weather data",
-                    "url": weather["url"],
-                    "content": weather["summary"],
+                    "title": (
+                        f"Live weather: {weather_data['city']}, "
+                        f"{weather_data['country']}"
+                    ),
+                    "url": weather_data["weather_source"],
+                    "content": weather_summary,
                 }]
-                log.info("Live weather data retrieved.")
+
+                log.info(
+                    "Global weather retrieved for %s (%s).",
+                    weather_data["city"],
+                    weather_data["timezone"],
+                )
+
             except Exception as error:
                 search_failed = True
                 log.warning("Weather lookup unavailable: %s", error)
@@ -1277,6 +1310,43 @@ class AIChat(commands.Cog):
                         answer[:1850]
                         + "\n\n_Live search is currently unavailable._"
                     )
+
+                if weather_data:
+                    location_label = (
+                        f"{weather_data['city']}, "
+                        f"{weather_data['country']}"
+                    )
+
+                    weather_extra = (
+                        f"\\n\\n📍 **{location_label}**"
+                        f"\\n🕒 **Local time:** "
+                        f"{weather_data['local_time']} "
+                        f"({weather_data['timezone']})"
+                        f"\\n🗺️ [Open in Google Maps]"
+                        f"({weather_data['maps_url']})"
+                        f"\\n🌍 [OpenStreetMap]"
+                        f"({weather_data['osm_url']})"
+                    )
+
+                    if weather_data.get("map_image"):
+                        weather_extra += (
+                            f"\\n\\n**Location map:**\\n"
+                            f"{weather_data['map_image']}"
+                        )
+                    elif weather_data.get("photo_url"):
+                        weather_extra += (
+                            f"\\n\\n**City photo:**\\n"
+                            f"{weather_data['photo_url']}"
+                        )
+
+                        if weather_data.get("photo_page"):
+                            weather_extra += (
+                                f"\\nPhoto attribution: "
+                                f"{weather_data['photo_page']}"
+                            )
+
+                    answer = answer[:max(0, 1950 - len(weather_extra))]
+                    answer += weather_extra
 
                 history.append({
                     "role": "user",
