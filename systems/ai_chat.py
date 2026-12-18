@@ -1,4 +1,5 @@
 import os
+import base64
 import asyncio
 import json
 import re
@@ -738,7 +739,255 @@ class AIChat(commands.Cog):
 
         return results
 
-    async def generate(self, guild_id, channel_id, user_id, user_name, prompt, context=None):
+
+    async def analyze_images(self, images, prompt):
+        content = [{
+            "type": "text",
+            "text": (
+                "Interpret these images in the context of the user's "
+                "actual message. Answer the user's intent, not merely "
+                "describe the images. Read visible text when relevant. "
+                "Distinguish visible evidence from uncertainty. "
+                "Do not invent details.\n\n"
+                f"User message: {prompt[:1500] or 'Please interpret these images.'}"
+            ),
+        }]
+
+        for mime, encoded in images[:3]:
+            content.append({
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{mime};base64,{encoded}"
+                },
+            })
+
+        messages = [{
+            "role": "user",
+            "content": content,
+        }]
+
+        attempts = []
+
+        groq_key = os.getenv("GROQ_API_KEY")
+        if enabled("groq") and groq_key:
+            attempts.append((
+                "Groq Vision",
+                "https://api.groq.com/openai/v1/chat/completions",
+                os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b"),
+                groq_key,
+                None,
+            ))
+
+        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+        openrouter_model = os.getenv("OPENROUTER_VISION_MODEL")
+        if enabled("openrouter") and openrouter_key and openrouter_model:
+            attempts.append((
+                "OpenRouter Vision",
+                "https://openrouter.ai/api/v1/chat/completions",
+                openrouter_model,
+                openrouter_key,
+                {
+                    "HTTP-Referer": os.getenv(
+                        "OPENROUTER_SITE_URL", "https://discord.com"
+                    ),
+                    "X-Title": "Da Garage",
+                },
+            ))
+
+        local_model = os.getenv("LOCAL_AI_VISION_MODEL")
+        if enabled("local_ai") and local_model:
+            attempts.append((
+                "Local Vision",
+                os.getenv(
+                    "LOCAL_AI_URL",
+                    "http://127.0.0.1:8080/v1/chat/completions",
+                ),
+                local_model,
+                os.getenv("LOCAL_AI_API_KEY") or None,
+                None,
+            ))
+
+        errors = []
+
+        for name, url, model, key, headers in attempts:
+            try:
+                return await self.request(
+                    name, url, model, key, headers, messages
+                )
+            except Exception as error:
+                errors.append(f"{name}: {error}")
+                log.warning("%s failed: %s", name, error)
+
+        raise RuntimeError(
+            "No configured vision provider succeeded. "
+            + "; ".join(errors[:3])
+        )
+
+    async def transcribe_audio(self, attachment):
+        key = os.getenv("GROQ_API_KEY")
+        if not key or not enabled("groq"):
+            raise RuntimeError("Groq transcription is not enabled or configured.")
+
+        if attachment.size > 24 * 1024 * 1024:
+            raise RuntimeError("Audio attachment exceeds the 24 MB limit.")
+
+        data = await attachment.read()
+        if not data:
+            raise RuntimeError("Audio attachment is empty.")
+
+        filename = attachment.filename or "discord-voice.ogg"
+        mime = attachment.content_type or "application/octet-stream"
+
+        form = aiohttp.FormData()
+        form.add_field(
+            "file",
+            data,
+            filename=filename,
+            content_type=mime,
+        )
+        form.add_field(
+            "model",
+            os.getenv(
+                "GROQ_TRANSCRIPTION_MODEL",
+                "whisper-large-v3-turbo",
+            ),
+        )
+        form.add_field("response_format", "json")
+        form.add_field("temperature", "0")
+
+        headers = {"Authorization": f"Bearer {key}"}
+
+        async with aiohttp.ClientSession(timeout=PROVIDER_TIMEOUT) as session:
+            async with session.post(
+                "https://api.groq.com/openai/v1/audio/transcriptions",
+                headers=headers,
+                data=form,
+            ) as response:
+                if response.status >= 400:
+                    detail = await response.text()
+                    raise RuntimeError(
+                        f"Groq transcription returned HTTP "
+                        f"{response.status}: {detail[:250]}"
+                    )
+
+                result = await response.json()
+
+        transcript = result.get("text", "").strip()
+        if not transcript:
+            raise RuntimeError("Audio transcription returned no text.")
+
+        return transcript
+
+    async def process_attachments(self, message, prompt):
+        images = []
+        audio_attachments = []
+        notes = []
+
+        image_extensions = {".png", ".jpg", ".jpeg", ".webp"}
+        audio_extensions = {
+            ".ogg", ".oga", ".mp3", ".m4a", ".mp4",
+            ".mpeg", ".mpga", ".wav", ".webm", ".flac",
+        }
+
+        for attachment in message.attachments:
+            filename = (attachment.filename or "").lower()
+            extension = Path(filename).suffix
+            mime = (attachment.content_type or "").lower()
+
+            is_image = (
+                mime in {"image/png", "image/jpeg", "image/webp"}
+                or extension in image_extensions
+            )
+            is_audio = (
+                mime.startswith("audio/")
+                or mime == "application/ogg"
+                or extension in audio_extensions
+            )
+
+            if is_image and len(images) < 3:
+                if attachment.size > 8 * 1024 * 1024:
+                    notes.append(
+                        f"{attachment.filename}: image exceeds the 8 MB limit."
+                    )
+                    continue
+
+                try:
+                    data = await attachment.read()
+                    if not data:
+                        continue
+
+                    if mime not in {
+                        "image/png", "image/jpeg", "image/webp"
+                    }:
+                        mime = {
+                            ".png": "image/png",
+                            ".jpg": "image/jpeg",
+                            ".jpeg": "image/jpeg",
+                            ".webp": "image/webp",
+                        }.get(extension, "")
+
+                    if not mime:
+                        continue
+
+                    images.append((
+                        mime,
+                        base64.b64encode(data).decode("ascii"),
+                    ))
+                except Exception as error:
+                    log.warning("Could not read image attachment: %s", error)
+                    notes.append("An image attachment could not be read.")
+
+            elif is_audio and len(audio_attachments) < 2:
+                audio_attachments.append(attachment)
+
+            elif not is_image and not is_audio:
+                notes.append(
+                    f"{attachment.filename}: this file type is not "
+                    "supported yet."
+                )
+
+        context_parts = []
+
+        if images:
+            try:
+                analysis = await self.analyze_images(images, prompt)
+                context_parts.append(
+                    "IMAGE UNDERSTANDING:\n"
+                    "Use the following visual analysis as evidence when "
+                    "answering the user's original question. Do not assume "
+                    "details that the analysis does not establish.\n"
+                    + analysis[:5000]
+                )
+            except Exception as error:
+                log.warning("Image analysis unavailable: %s", error)
+                context_parts.append(
+                    "Image analysis was unavailable. Do not pretend "
+                    "to have inspected the image."
+                )
+
+        for attachment in audio_attachments:
+            try:
+                transcript = await self.transcribe_audio(attachment)
+                context_parts.append(
+                    f"VOICE/AUDIO TRANSCRIPTION "
+                    f"({attachment.filename}):\n{transcript[:5000]}"
+                )
+            except Exception as error:
+                log.warning("Audio transcription unavailable: %s", error)
+                context_parts.append(
+                    f"Audio transcription failed for "
+                    f"{attachment.filename}."
+                )
+
+        if notes:
+            context_parts.append(
+                "ATTACHMENT NOTES:\n" + "\n".join(notes)
+            )
+
+        return "\n\n".join(context_parts) if context_parts else None
+
+
+    async def generate(self, guild_id, channel_id, user_id, user_name, prompt, context=None, attachment_context=None):
         history = self.history[(channel_id, user_id)]
 
         if enabled("memory") and self.is_forget_request(prompt):
@@ -823,6 +1072,19 @@ class AIChat(commands.Cog):
                 "content": f"Message being replied to:\n{context[:1500]}"
             })
 
+        if attachment_context:
+            messages.append({
+                "role": "system",
+                "content": (
+                    "The following context was extracted from this "
+                    "message's attachments. Use it to answer the user's "
+                    "actual request. Do not claim certainty beyond the "
+                    "available evidence. Do not describe the attachment "
+                    "unless that helps answer the request.\n\n"
+                    + attachment_context[:9000]
+                ),
+            })
+
         if search_results:
             web_context = "\n\n".join(
                 f"Source: {item['title']}\n"
@@ -840,9 +1102,16 @@ class AIChat(commands.Cog):
                 )
             })
 
+        history_prompt = prompt[:3000]
+        if attachment_context:
+            history_prompt += (
+                "\n\n[Attachment context]\n"
+                + attachment_context[:5000]
+            )
+
         messages.append({
             "role": "user",
-            "content": f"{user_name}: {prompt[:3000]}"
+            "content": f"{user_name}: {history_prompt}"
         })
 
         for provider_name, provider_call in self.providers:
@@ -1034,6 +1303,9 @@ class AIChat(commands.Cog):
             prompt = "Hey."
 
         async with message.channel.typing():
+            attachment_context = await self.process_attachments(
+                message, prompt
+            )
             answer = await self.generate(
                 message.guild.id,
                 message.channel.id,
@@ -1041,6 +1313,7 @@ class AIChat(commands.Cog):
                 message.author.display_name,
                 prompt,
                 reply_context,
+                attachment_context,
             )
 
         await message.reply(
