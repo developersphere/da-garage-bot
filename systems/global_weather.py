@@ -37,7 +37,12 @@ async def lookup_weather(query):
 
     timeout = aiohttp.ClientTimeout(total=20)
 
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    async with aiohttp.ClientSession(
+        timeout=timeout,
+        headers={
+            "User-Agent": "DaGarageBot/1.0 (Discord weather service)"
+        },
+    ) as session:
         # Worldwide city search
         async with session.get(
             GEOCODING_URL,
@@ -90,53 +95,54 @@ async def lookup_weather(query):
             response.raise_for_status()
             weather = await response.json()
 
-        # Search for a city photograph
+        # Search for a city photograph (optional).
         photo_url = None
         photo_title = None
         photo_author = None
         photo_page = None
 
-        location_name = city["name"]
-        country = city.get("country", "")
-        photo_query = f"{location_name} {country}"
+        try:
+            async with session.get(
+                WIKIMEDIA_URL,
+                params={
+                    "action": "query",
+                    "generator": "search",
+                    "gsrsearch": f"filetype:bitmap {photo_query} city",
+                    "gsrnamespace": 6,
+                    "gsrlimit": 5,
+                    "prop": "imageinfo",
+                    "iiprop": "url|extmetadata",
+                    "iiurlwidth": 1200,
+                    "format": "json",
+                },
+            ) as response:
+                response.raise_for_status()
+                image_data = await response.json()
 
-        async with session.get(
-            WIKIMEDIA_URL,
-            params={
-                "action": "query",
-                "generator": "search",
-                "gsrsearch": (
-                    f"filetype:bitmap {photo_query} city"
-                ),
-                "gsrnamespace": 6,
-                "gsrlimit": 5,
-                "prop": "imageinfo",
-                "iiprop": "url|extmetadata",
-                "iiurlwidth": 1200,
-                "format": "json",
-            },
-        ) as response:
-            response.raise_for_status()
-            image_data = await response.json()
+            pages = image_data.get("query", {}).get("pages", {})
 
-        pages = (
-            image_data.get("query", {}).get("pages", {})
-        )
+            for page in pages.values():
+                info = (page.get("imageinfo") or [{}])[0]
+                photo_url = info.get("thumburl") or info.get("url")
 
-        for page in pages.values():
-            info = (page.get("imageinfo") or [{}])[0]
-            photo_url = info.get("thumburl") or info.get("url")
+                if photo_url:
+                    photo_title = page.get("title")
+                    metadata = info.get("extmetadata", {})
+                    photo_author = (
+                        metadata.get("Artist", {}).get("value", "Unknown")
+                    )
+                    photo_page = info.get("descriptionurl")
+                    break
 
-            if photo_url:
-                photo_title = page.get("title")
-                metadata = info.get("extmetadata", {})
-
-                photo_author = (
-                    metadata.get("Artist", {}).get("value", "Unknown")
-                )
-
-                photo_page = info.get("descriptionurl")
-                break
+        except Exception as error:
+            photo_url = None
+            photo_title = None
+            photo_author = None
+            photo_page = None
+            import logging
+            logging.getLogger("da_garage.weather").warning(
+                "City photo lookup unavailable: %s", error
+            )
 
         # Optional Google Maps Static API image
         maps_key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
