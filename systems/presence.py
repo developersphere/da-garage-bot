@@ -55,13 +55,11 @@ class PresenceStatus(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
-        if member.guild.id == GUILD_ID:
-            await self.update_presence()
+        await self.update_presence()
 
     @commands.Cog.listener()
     async def on_member_remove(self, member):
-        if member.guild.id == GUILD_ID:
-            await self.update_presence()
+        await self.update_presence()
 
     async def health(self, request):
         return web.json_response({
