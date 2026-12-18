@@ -15,6 +15,14 @@ class PresenceStatus(commands.Cog):
         self.bot = bot
         self.runner = None
 
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild):
+        await self.update_presence()
+
+    @commands.Cog.listener()
+    async def on_guild_remove(self, guild):
+        await self.update_presence()
+
     async def update_presence(self):
         guild = self.bot.get_guild(GUILD_ID)
 
