@@ -95,6 +95,10 @@ async def lookup_weather(query):
             response.raise_for_status()
             weather = await response.json()
 
+        location_name = city["name"]
+        country = city.get("country", "")
+        photo_query = f"{location_name} {country}"
+
         # Search for a city photograph (optional).
         photo_url = None
         photo_title = None
