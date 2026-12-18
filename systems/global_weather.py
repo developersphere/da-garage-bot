@@ -16,7 +16,7 @@ async def lookup_weather(query):
         raise ValueError("Please provide a city or location.")
 
     match = re.search(
-        r"\\b(?:in|for|at)\\s+(.+?)\\s*[?!.,]*$",
+        r"\b(?:in|for|at)\s+(.+?)\s*[?!.,]*$",
         query,
         re.IGNORECASE,
     )
@@ -25,7 +25,7 @@ async def lookup_weather(query):
         query = match.group(1).strip()
 
     query = re.sub(
-        r"\\b(weather|forecast|temperature|today|tomorrow|"
+        r"\b(weather|forecast|temperature|today|tomorrow|"
         r"currently|right now|now|please)\\b",
         "",
         query,
