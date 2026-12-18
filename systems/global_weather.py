@@ -26,7 +26,7 @@ async def lookup_weather(query):
 
     query = re.sub(
         r"\b(weather|forecast|temperature|today|tomorrow|"
-        r"currently|right now|now|please)\\b",
+        r"currently|right now|now|please)\b",
         "",
         query,
         flags=re.IGNORECASE,

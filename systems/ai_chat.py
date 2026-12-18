@@ -634,111 +634,134 @@ class AIChat(commands.Cog):
         return answer
 
     async def search_web(self, query):
-        key = os.getenv("TAVILY_API_KEY")
+        # GROQ_NATIVE_BROWSER_SEARCH
+        import re
+
+        key = os.getenv("GROQ_API_KEY")
         if not key:
-            raise RuntimeError("TAVILY_API_KEY is missing.")
+            raise RuntimeError("GROQ_API_KEY is missing.")
+
+        model = os.getenv(
+            "GROQ_SEARCH_MODEL",
+            "openai/gpt-oss-120b",
+        )
+
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are Da Garage's live web research agent. "
+                    "Search the web for the user's request. "
+                    "Use current, reliable sources and prioritize "
+                    "official or primary sources. "
+                    "Answer concisely and distinguish confirmed facts "
+                    "from uncertainty. Do not invent information. "
+                    "At the end, include a Sources section containing "
+                    "up to two direct source URLs as Markdown links: "
+                    "[Source title](https://example.com). "
+                    "Only include URLs you actually visited or retrieved."
+                ),
+            },
+            {
+                "role": "user",
+                "content": query[:1500],
+            },
+        ]
 
         payload = {
-            "api_key": key,
-            "query": query[:500],
-            "search_depth": "basic",
-            "topic": (
-                "news" if any(word in query.lower() for word in
-                              ("news", "breaking", "latest events"))
-                else "general"
-            ),
-            "max_results": 5,
-            "include_answer": False,
+            "model": model,
+            "messages": messages,
+            "tools": [{"type": "browser_search"}],
+            "tool_choice": "required",
+            "temperature": 0.2,
+            "max_completion_tokens": 1800,
+            "reasoning_effort": "low",
         }
 
-        lowered = query.lower()
-        if any(word in lowered for word in ("today", "right now", "breaking")):
-            payload["time_range"] = "day"
-        elif "this week" in lowered:
-            payload["time_range"] = "week"
+        headers = {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        }
 
-        async with aiohttp.ClientSession(timeout=PROVIDER_TIMEOUT) as session:
+        async with aiohttp.ClientSession(
+            timeout=PROVIDER_TIMEOUT
+        ) as session:
             async with session.post(
-                "https://api.tavily.com/search",
-                json=payload
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers=headers,
+                json=payload,
             ) as response:
                 if response.status >= 400:
                     detail = await response.text()
                     raise RuntimeError(
-                        f"Tavily HTTP {response.status}: {detail[:250]}"
+                        f"Groq browser search HTTP "
+                        f"{response.status}: {detail[:300]}"
                     )
+
                 data = await response.json()
 
-        import re
-        from urllib.parse import urlsplit, urlunsplit
+        choices = data.get("choices") or []
+        if not choices:
+            raise RuntimeError(
+                "Groq browser search returned no choices."
+            )
+
+        message = choices[0].get("message") or {}
+        content = message.get("content", "")
+
+        if isinstance(content, list):
+            content = "".join(
+                item.get("text", "")
+                for item in content
+                if isinstance(item, dict)
+            )
+
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError(
+                "Groq browser search returned an empty answer."
+            )
+
+        content = content.strip()
+
+        links = re.findall(
+            r"\[([^\]]{1,120})\]\((https?://[^)\s]+)\)",
+            content,
+        )
 
         results = []
-        seen_urls = set()
-        seen_domains = set()
-        seen_content = []
+        seen = set()
 
-        def normalize_tokens(value):
-            return set(re.findall(r"[a-z0-9]{3,}", (value or "").lower()))
-
-        for item in data.get("results", []):
-            url = item.get("url", "")
-
-            if not url.startswith(("https://", "http://")):
+        for title, url in links:
+            url = url.rstrip(".,;")
+            if url in seen:
                 continue
 
-            parsed = urlsplit(url)
-            domain = (parsed.hostname or "").lower().removeprefix("www.")
-            normalized_url = urlunsplit((
-                parsed.scheme.lower(),
-                parsed.netloc.lower(),
-                parsed.path.rstrip("/"),
-                "",
-                "",
-            ))
-
-            if not domain or normalized_url in seen_urls:
-                continue
-
-            if domain in seen_domains:
-                continue
-
-            title = item.get("title", "Source")[:120]
-            content = item.get("content", "")[:900]
-            current_tokens = normalize_tokens(title + " " + content)
-
-            duplicate = False
-
-            for previous_tokens in seen_content:
-                similarity = (
-                    len(current_tokens & previous_tokens)
-                    / max(1, len(current_tokens | previous_tokens))
-                )
-
-                if similarity >= 0.45:
-                    duplicate = True
-                    break
-
-            if duplicate:
-                continue
-
+            seen.add(url)
             results.append({
-                "title": title,
+                "title": title.strip(),
                 "url": url,
-                "content": content,
+                "content": (
+                    content[:3000]
+                    if not results
+                    else "Additional source cited by Groq browser search."
+                ),
             })
-
-            seen_urls.add(normalized_url)
-            seen_domains.add(domain)
-            seen_content.append(current_tokens)
 
             if len(results) >= 2:
                 break
 
         if not results:
-            raise RuntimeError("Web search returned no usable sources.")
+            raise RuntimeError(
+                "Groq searched but returned no verifiable "
+                "Markdown source URLs."
+            )
+
+        log.info(
+            "Groq browser search completed with %s sources.",
+            len(results),
+        )
 
         return results
-
 
     async def analyze_images(self, images, prompt):
         content = [{
