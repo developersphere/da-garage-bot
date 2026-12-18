@@ -951,7 +951,6 @@ class AIChat(commands.Cog):
         )
 
     @commands.Cog.listener()
-    @commands.Cog.listener()
     async def on_message(self, message):
         if message.author.bot or message.webhook_id:
             return
