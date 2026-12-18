@@ -922,7 +922,7 @@ class AIChat(commands.Cog):
         if message.author.bot or message.webhook_id:
             return
 
-        if message.guild is None or message.guild.id != 1462298009827279022:
+        if message.guild is None:
             return
 
         fixed_channels = {
