@@ -779,7 +779,10 @@ class AIChat(commands.Cog):
             ))
 
         openrouter_key = os.getenv("OPENROUTER_API_KEY")
-        openrouter_model = os.getenv("OPENROUTER_VISION_MODEL")
+        openrouter_model = os.getenv(
+            "OPENROUTER_VISION_MODEL",
+            "qwen/qwen3.8-27b",
+        )
         if enabled("openrouter") and openrouter_key and openrouter_model:
             attempts.append((
                 "OpenRouter Vision",
@@ -824,10 +827,6 @@ class AIChat(commands.Cog):
         )
 
     async def transcribe_audio(self, attachment):
-        key = os.getenv("GROQ_API_KEY")
-        if not key or not enabled("groq"):
-            raise RuntimeError("Groq transcription is not enabled or configured.")
-
         if attachment.size > 24 * 1024 * 1024:
             raise RuntimeError("Audio attachment exceeds the 24 MB limit.")
 
@@ -838,121 +837,113 @@ class AIChat(commands.Cog):
         filename = attachment.filename or "discord-voice.ogg"
         mime = attachment.content_type or "application/octet-stream"
 
-        form = aiohttp.FormData()
-        form.add_field(
-            "file",
-            data,
-            filename=filename,
-            content_type=mime,
-        )
-        form.add_field(
-            "model",
-            os.getenv(
-                "GROQ_TRANSCRIPTION_MODEL",
-                "whisper-large-v3-turbo",
-            ),
-        )
-        form.add_field("response_format", "json")
-        form.add_field("temperature", "0")
+        providers = []
 
-        headers = {"Authorization": f"Bearer {key}"}
-
-        async with aiohttp.ClientSession(timeout=PROVIDER_TIMEOUT) as session:
-            async with session.post(
+        groq_key = os.getenv("GROQ_API_KEY")
+        if enabled("groq") and groq_key:
+            providers.append((
+                "Groq",
                 "https://api.groq.com/openai/v1/audio/transcriptions",
-                headers=headers,
-                data=form,
-            ) as response:
-                if response.status >= 400:
-                    detail = await response.text()
-                    raise RuntimeError(
-                        f"Groq transcription returned HTTP "
-                        f"{response.status}: {detail[:250]}"
-                    )
+                groq_key,
+                os.getenv(
+                    "GROQ_TRANSCRIPTION_MODEL",
+                    "whisper-large-v3-turbo",
+                ),
+            ))
 
-                result = await response.json()
+        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+        if enabled("openrouter") and openrouter_key:
+            providers.append((
+                "OpenRouter",
+                "https://openrouter.ai/api/v1/audio/transcriptions",
+                openrouter_key,
+                os.getenv(
+                    "OPENROUTER_TRANSCRIPTION_MODEL",
+                    "openai/whisper-large-v3-turbo",
+                ),
+            ))
 
-        transcript = result.get("text", "").strip()
-        if not transcript:
-            raise RuntimeError("Audio transcription returned no text.")
+        local_transcription_model = os.getenv(
+            "LOCAL_AI_TRANSCRIPTION_MODEL"
+        )
+        if enabled("local_ai") and local_transcription_model:
+            local_chat_url = os.getenv(
+                "LOCAL_AI_URL",
+                "http://127.0.0.1:8080/v1/chat/completions",
+            )
+            local_transcription_url = os.getenv(
+                "LOCAL_AI_TRANSCRIPTION_URL",
+                local_chat_url.rsplit("/", 1)[0] + "/audio/transcriptions",
+            )
+            providers.append((
+                "Local AI",
+                local_transcription_url,
+                os.getenv("LOCAL_AI_API_KEY") or None,
+                local_transcription_model,
+            ))
 
-        return transcript
+        errors = []
 
-    async def prepare_visual(self, data, mime):
-        if not data or len(data) > 8 * 1024 * 1024:
-            return None
+        for name, url, key, model in providers:
+            form = aiohttp.FormData()
+            form.add_field(
+                "file",
+                data,
+                filename=filename,
+                content_type=mime,
+            )
+            form.add_field("model", model)
+            form.add_field("response_format", "json")
 
-        mime = (mime or "").split(";")[0].lower()
+            headers = {}
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
 
-        if mime == "image/gif":
+            if name == "OpenRouter":
+                headers.update({
+                    "HTTP-Referer": os.getenv(
+                        "OPENROUTER_SITE_URL",
+                        "https://discord.com",
+                    ),
+                    "X-Title": "Da Garage",
+                })
+
             try:
-                process = await asyncio.create_subprocess_exec(
-                    "ffmpeg",
-                    "-v", "error",
-                    "-i", "pipe:0",
-                    "-frames:v", "1",
-                    "-vf", "scale=1024:-2:force_original_aspect_ratio=decrease",
-                    "-f", "image2pipe",
-                    "-vcodec", "png",
-                    "pipe:1",
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                output, _ = await asyncio.wait_for(
-                    process.communicate(data),
-                    timeout=12,
-                )
-                if process.returncode == 0 and output:
-                    data = output
-                    mime = "image/png"
-                else:
-                    return None
-            except (FileNotFoundError, asyncio.TimeoutError, OSError):
-                return None
+                timeout = aiohttp.ClientTimeout(total=60)
 
-        if mime not in {"image/png", "image/jpeg", "image/webp"}:
-            return None
+                async with aiohttp.ClientSession(
+                    timeout=timeout
+                ) as session:
+                    async with session.post(
+                        url,
+                        headers=headers,
+                        data=form,
+                    ) as response:
+                        if response.status >= 400:
+                            detail = await response.text()
+                            raise RuntimeError(
+                                f"HTTP {response.status}: {detail[:250]}"
+                            )
 
-        return (
-            mime,
-            base64.b64encode(data).decode("ascii"),
+                        result = await response.json()
+
+                transcript = result.get("text", "").strip()
+
+                if not transcript:
+                    raise RuntimeError("Empty transcription response.")
+
+                log.info("Audio transcribed using %s.", name)
+                return transcript
+
+            except Exception as error:
+                errors.append(f"{name}: {error}")
+                log.warning("%s transcription failed: %s", name, error)
+
+        raise RuntimeError(
+            "All configured transcription providers failed. "
+            + "; ".join(errors)
         )
 
-    async def fetch_discord_visual(self, url):
-        allowed_hosts = (
-            "cdn.discordapp.com",
-            "media.discordapp.net",
-        )
-
-        if not url.startswith("https://"):
-            return None
-
-        host = url.split("/", 3)[2].split(":", 1)[0].lower()
-        if host not in allowed_hosts:
-            return None
-
-        try:
-            async with aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=12)
-            ) as session:
-                async with session.get(url) as response:
-                    if response.status != 200:
-                        return None
-
-                    mime = response.headers.get("Content-Type", "")
-                    data = await response.content.read(
-                        8 * 1024 * 1024 + 1
-                    )
-
-                    if len(data) > 8 * 1024 * 1024:
-                        return None
-
-                    return await self.prepare_visual(data, mime)
-
-        except Exception as error:
-            log.debug("Discord visual download failed: %s", error)
-            return None
 
     async def process_attachments(self, message, prompt):
         images = []
