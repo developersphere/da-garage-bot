@@ -753,7 +753,7 @@ class AIChat(commands.Cog):
             ),
         }]
 
-        for mime, encoded in images[:3]:
+        for mime, encoded in images[:8]:
             content.append({
                 "type": "image_url",
                 "image_url": {
@@ -878,114 +878,263 @@ class AIChat(commands.Cog):
 
         return transcript
 
+    async def prepare_visual(self, data, mime):
+        if not data or len(data) > 8 * 1024 * 1024:
+            return None
+
+        mime = (mime or "").split(";")[0].lower()
+
+        if mime == "image/gif":
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    "ffmpeg",
+                    "-v", "error",
+                    "-i", "pipe:0",
+                    "-frames:v", "1",
+                    "-vf", "scale=1024:-2:force_original_aspect_ratio=decrease",
+                    "-f", "image2pipe",
+                    "-vcodec", "png",
+                    "pipe:1",
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                output, _ = await asyncio.wait_for(
+                    process.communicate(data),
+                    timeout=12,
+                )
+                if process.returncode == 0 and output:
+                    data = output
+                    mime = "image/png"
+                else:
+                    return None
+            except (FileNotFoundError, asyncio.TimeoutError, OSError):
+                return None
+
+        if mime not in {"image/png", "image/jpeg", "image/webp"}:
+            return None
+
+        return (
+            mime,
+            base64.b64encode(data).decode("ascii"),
+        )
+
+    async def fetch_discord_visual(self, url):
+        allowed_hosts = (
+            "cdn.discordapp.com",
+            "media.discordapp.net",
+        )
+
+        if not url.startswith("https://"):
+            return None
+
+        host = url.split("/", 3)[2].split(":", 1)[0].lower()
+        if host not in allowed_hosts:
+            return None
+
+        try:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=12)
+            ) as session:
+                async with session.get(url) as response:
+                    if response.status != 200:
+                        return None
+
+                    mime = response.headers.get("Content-Type", "")
+                    data = await response.content.read(
+                        8 * 1024 * 1024 + 1
+                    )
+
+                    if len(data) > 8 * 1024 * 1024:
+                        return None
+
+                    return await self.prepare_visual(data, mime)
+
+        except Exception as error:
+            log.debug("Discord visual download failed: %s", error)
+            return None
+
     async def process_attachments(self, message, prompt):
         images = []
-        audio_attachments = []
         notes = []
+        context_parts = []
+        seen_urls = set()
 
-        image_extensions = {".png", ".jpg", ".jpeg", ".webp"}
-        audio_extensions = {
-            ".ogg", ".oga", ".mp3", ".m4a", ".mp4",
-            ".mpeg", ".mpga", ".wav", ".webm", ".flac",
-        }
+        async def add_visual(result, label):
+            if result and len(images) < 8:
+                images.append(result)
+                notes.append(label)
+            elif not result:
+                notes.append(f"{label}: visual processing unavailable.")
 
+        # Ordinary image and GIF attachments.
         for attachment in message.attachments:
-            filename = (attachment.filename or "").lower()
-            extension = Path(filename).suffix
+            filename = attachment.filename or "attachment"
+            extension = Path(filename.lower()).suffix
             mime = (attachment.content_type or "").lower()
 
-            is_image = (
-                mime in {"image/png", "image/jpeg", "image/webp"}
-                or extension in image_extensions
-            )
-            is_audio = (
-                mime.startswith("audio/")
-                or mime == "application/ogg"
-                or extension in audio_extensions
-            )
-
-            if is_image and len(images) < 3:
+            if (
+                mime.startswith("image/")
+                or extension in {
+                    ".png", ".jpg", ".jpeg", ".webp", ".gif"
+                }
+            ):
                 if attachment.size > 8 * 1024 * 1024:
-                    notes.append(
-                        f"{attachment.filename}: image exceeds the 8 MB limit."
-                    )
+                    notes.append(f"{filename}: exceeds the 8 MB image limit.")
                     continue
 
                 try:
                     data = await attachment.read()
-                    if not data:
-                        continue
-
-                    if mime not in {
-                        "image/png", "image/jpeg", "image/webp"
-                    }:
+                    if not mime.startswith("image/"):
                         mime = {
                             ".png": "image/png",
                             ".jpg": "image/jpeg",
                             ".jpeg": "image/jpeg",
                             ".webp": "image/webp",
+                            ".gif": "image/gif",
                         }.get(extension, "")
 
-                    if not mime:
-                        continue
-
-                    images.append((
-                        mime,
-                        base64.b64encode(data).decode("ascii"),
-                    ))
+                    await add_visual(
+                        await self.prepare_visual(data, mime),
+                        f"Image attachment: {filename}",
+                    )
                 except Exception as error:
-                    log.warning("Could not read image attachment: %s", error)
-                    notes.append("An image attachment could not be read.")
+                    log.warning("Image attachment failed: %s", error)
 
-            elif is_audio and len(audio_attachments) < 2:
-                audio_attachments.append(attachment)
+            elif (
+                mime.startswith("audio/")
+                or mime == "application/ogg"
+                or extension in {
+                    ".ogg", ".oga", ".mp3", ".m4a", ".mp4",
+                    ".mpeg", ".mpga", ".wav", ".webm", ".flac",
+                }
+            ):
+                if attachment.size > 24 * 1024 * 1024:
+                    notes.append(f"{filename}: exceeds the 24 MB audio limit.")
+                    continue
 
-            elif not is_image and not is_audio:
+                try:
+                    transcript = await self.transcribe_audio(attachment)
+                    context_parts.append(
+                        f"Audio transcription ({filename}):\n"
+                        f"{transcript[:5000]}"
+                    )
+                except Exception as error:
+                    log.warning("Audio transcription failed: %s", error)
+                    notes.append(f"{filename}: audio transcription failed.")
+
+            else:
                 notes.append(
-                    f"{attachment.filename}: this file type is not "
-                    "supported yet."
+                    f"{filename}: unsupported attachment type."
                 )
 
-        context_parts = []
+        # Discord stickers.
+        for sticker in getattr(message, "stickers", []):
+            if len(images) >= 8:
+                break
+
+            sticker_name = getattr(sticker, "name", "Discord sticker")
+            sticker_url = str(getattr(sticker, "url", ""))
+
+            if sticker_url and sticker_url not in seen_urls:
+                seen_urls.add(sticker_url)
+                await add_visual(
+                    await self.fetch_discord_visual(sticker_url),
+                    f"Discord sticker: {sticker_name}",
+                )
+
+        # Custom server emojis, including animated emojis.
+        emoji_pattern = re.compile(
+            r"<(a?):([A-Za-z0-9_]{2,32}):(\d+)>"
+        )
+
+        for animated, name, emoji_id in emoji_pattern.findall(
+            message.content or ""
+        ):
+            if len(images) >= 8:
+                break
+
+            extension = "gif" if animated else "png"
+            emoji_url = (
+                f"https://cdn.discordapp.com/emojis/"
+                f"{emoji_id}.{extension}?size=256"
+            )
+
+            if emoji_url in seen_urls:
+                continue
+
+            seen_urls.add(emoji_url)
+            await add_visual(
+                await self.fetch_discord_visual(emoji_url),
+                f"Custom emoji: {name}",
+            )
+
+        # Embed text and Discord-hosted embed images.
+        for embed in message.embeds:
+            parts = []
+
+            if embed.title:
+                parts.append(f"Title: {embed.title}")
+
+            if embed.description:
+                parts.append(f"Description: {embed.description}")
+
+            if embed.author and embed.author.name:
+                parts.append(f"Author: {embed.author.name}")
+
+            for field in embed.fields:
+                parts.append(
+                    f"{field.name}: {field.value}"
+                )
+
+            if embed.footer and embed.footer.text:
+                parts.append(f"Footer: {embed.footer.text}")
+
+            if parts:
+                context_parts.append(
+                    "Discord embed content:\n" + "\n".join(parts)[:4000]
+                )
+
+            for media in (embed.image, embed.thumbnail):
+                url = str(media.url) if media and media.url else ""
+                if not url or url in seen_urls or len(images) >= 8:
+                    continue
+
+                seen_urls.add(url)
+                await add_visual(
+                    await self.fetch_discord_visual(url),
+                    "Discord embed image",
+                )
 
         if images:
             try:
                 analysis = await self.analyze_images(images, prompt)
                 context_parts.append(
-                    "IMAGE UNDERSTANDING:\n"
-                    "Use the following visual analysis as evidence when "
-                    "answering the user's original question. Do not assume "
-                    "details that the analysis does not establish.\n"
-                    + analysis[:5000]
+                    "VISUAL UNDERSTANDING:\n"
+                    "The following analysis covers the supplied images, "
+                    "stickers, emojis and supported GIF frames. Use it "
+                    "to answer the user's actual message. Interpret "
+                    "expressions, visual jokes, symbols and relevant text. "
+                    "Do not invent details.\n"
+                    + analysis[:6500]
                 )
             except Exception as error:
-                log.warning("Image analysis unavailable: %s", error)
+                log.warning("Visual analysis unavailable: %s", error)
                 context_parts.append(
-                    "Image analysis was unavailable. Do not pretend "
-                    "to have inspected the image."
-                )
-
-        for attachment in audio_attachments:
-            try:
-                transcript = await self.transcribe_audio(attachment)
-                context_parts.append(
-                    f"VOICE/AUDIO TRANSCRIPTION "
-                    f"({attachment.filename}):\n{transcript[:5000]}"
-                )
-            except Exception as error:
-                log.warning("Audio transcription unavailable: %s", error)
-                context_parts.append(
-                    f"Audio transcription failed for "
-                    f"{attachment.filename}."
+                    "Visual analysis was unavailable. Do not claim "
+                    "to have understood the supplied images."
                 )
 
         if notes:
             context_parts.append(
-                "ATTACHMENT NOTES:\n" + "\n".join(notes)
+                "ATTACHMENT AND VISUAL NOTES:\n"
+                + "\n".join(notes)
             )
 
-        return "\n\n".join(context_parts) if context_parts else None
-
+        return (
+            "\n\n".join(context_parts)
+            if context_parts else None
+        )
 
     async def generate(self, guild_id, channel_id, user_id, user_name, prompt, context=None, attachment_context=None):
         history = self.history[(channel_id, user_id)]
