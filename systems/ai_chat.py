@@ -129,6 +129,15 @@ class AIChat(commands.Cog):
             ).fetchone()
         return row[0] if row else None
 
+    def _disable_home_channel_sync(self, guild_id):
+        with sqlite3.connect(self.memory_db) as db:
+            cursor = db.execute(
+                "DELETE FROM ai_settings WHERE guild_id = ?",
+                (guild_id,),
+            )
+            db.commit()
+            return cursor.rowcount > 0
+
     def _initialize_memory_sync(self):
         self.memory_db.parent.mkdir(parents=True, exist_ok=True)
 
@@ -881,17 +890,42 @@ class AIChat(commands.Cog):
             "Even my backup plans need a backup plan."
         )
 
-    @ai.command(name="setup", description="Set the additional AI home channel.")
+    @ai.command(
+        name="disable",
+        description="Disable the additional AI home channel in this server.",
+    )
     @discord.app_commands.guild_only()
     @discord.app_commands.default_permissions(administrator=True)
-    async def setup_ai(self, interaction: discord.Interaction, channel: discord.TextChannel):
-        if interaction.guild_id != 1462298009827279022:
+    async def disable_ai(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message(
-                "This command is only available in Da Garage.",
+                "You need Administrator permissions to configure AI.",
                 ephemeral=True,
             )
             return
 
+        disabled = await asyncio.to_thread(
+            self._disable_home_channel_sync,
+            interaction.guild_id,
+        )
+
+        if not disabled:
+            await interaction.response.send_message(
+                "There is no additional AI home channel configured in this server.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.send_message(
+            "The additional AI home channel has been disabled in this server. "
+            "The permanently enabled AI channels are unchanged.",
+            ephemeral=True,
+        )
+
+    @ai.command(name="setup", description="Set the additional AI home channel.")
+    @discord.app_commands.guild_only()
+    @discord.app_commands.default_permissions(administrator=True)
+    async def setup_ai(self, interaction: discord.Interaction, channel: discord.TextChannel):
         if not interaction.user.guild_permissions.administrator:
             await interaction.response.send_message(
                 "You need Administrator permissions to configure AI.",
