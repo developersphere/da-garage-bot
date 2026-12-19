@@ -44,9 +44,7 @@ class UnverifiedVisibility(commands.Cog):
             try:
                 overwrite = channel.overwrites_for(role)
 
-                if overwrite.view_channel is False:
-                    continue
-
+                # Force-write the restriction to every eligible channel.
                 overwrite.view_channel = False
 
                 await channel.set_permissions(
